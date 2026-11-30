@@ -262,8 +262,32 @@
     return `<td class="gh-day" role="gridcell" tabindex="0" aria-selected="false" aria-describedby="gh-legend-${day.level}" data-level="${day.level}" data-date="${day.date}" data-d="${day.date}" data-t="${Math.round(day.tokens)}" data-tip="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}"></td>`;
   }
 
+  // The table's fixed geometry (styles.css .gh-contrib-grid): a 28px weekday
+  // column, 10px days, and 3px border-spacing around every column.
+  const TABLE_LABEL = 28;
+  const TABLE_SPACING = 3;
+
+  // How many whole week columns fit beside the weekday labels in `width` px.
+  // 0 means "unknown, keep every week" (the panel has not been laid out yet).
+  function fitWeeks(width) {
+    const available = Number(width);
+    if (!Number.isFinite(available) || available <= 0) return 0;
+    return Math.max(1, Math.floor((available - TABLE_LABEL - TABLE_SPACING * 2) / (CELL + TABLE_SPACING)));
+  }
+
+  // Keep only the newest `weeks` columns, so a narrow card shows the latest
+  // weeks whole instead of clipping them under the weekday labels.
+  function lastWeeks(grid, weeks) {
+    const keep = Math.floor(Number(weeks) || 0);
+    if (!grid || keep <= 0 || grid.weeks <= keep) return grid;
+    const from = grid.weeks - keep;
+    const cells = grid.cells.filter((cell) => cell.col >= from).map((cell) => ({ ...cell, col: cell.col - from }));
+    return assembleGrid(cells, cells.length ? cells[0].date : grid.start, grid.end, grid.thresholds);
+  }
+
   function contributionTableHtml(model, options) {
-    const grid = model && Array.isArray(model.columns) ? model : contributionGrid([], model);
+    const full = model && Array.isArray(model.columns) ? model : contributionGrid([], model);
+    const grid = lastWeeks(full, options && options.weeks);
     const tooltipFor = options && options.tooltip;
     const months = grid.monthLabels.map((mark) => (
       `<td class="gh-month" colspan="${mark.span}"><span class="gh-sr">${escapeHtml(mark.long)}</span><span aria-hidden="true">${escapeHtml(mark.label)}</span></td>`
@@ -279,7 +303,7 @@
     }).join('');
     const summary = options && options.summary
       ? options.summary
-      : contributionSummary(grid.activeDays, grid.totalTokens);
+      : contributionSummary(full.activeDays, full.totalTokens);
     const caption = options && options.caption ? options.caption : 'Token activity';
     return `<table class="gh-contrib-grid" role="grid" aria-readonly="true" aria-label="${escapeHtml(summary)}"><caption class="gh-sr">${escapeHtml(caption)}</caption><thead><tr><td class="gh-dow gh-corner"><span class="gh-sr">Day of Week</span></td>${months}</tr></thead><tbody>${rows}</tbody></table>`;
   }
@@ -299,12 +323,12 @@
     return {
       ...grid,
       summary: contributionSummary(grid.activeDays, grid.totalTokens),
-      tableHtml: contributionTableHtml(grid),
+      tableHtml: contributionTableHtml(grid, { weeks: options && options.weeks }),
       legendHtml: contributionLegendHtml()
     };
   }
 
-  function githubContributionGraph(calendar) {
+  function githubContributionGraph(calendar, options) {
     const grid = githubContributionGrid(calendar && calendar.days);
     const reported = Number(calendar && calendar.totalContributions);
     const summary = githubContributionSummary(Number.isFinite(reported) && reported >= 0 ? reported : grid.totalTokens);
@@ -314,7 +338,8 @@
       tableHtml: contributionTableHtml(grid, {
         summary,
         tooltip: githubContributionTooltip,
-        caption: 'GitHub contributions'
+        caption: 'GitHub contributions',
+        weeks: options && options.weeks
       }),
       legendHtml: contributionLegendHtml('github')
     };
@@ -323,11 +348,11 @@
   const GITHUB_CONNECT_HINT = 'Connect GitHub (gh auth login)';
   const GITHUB_UNAVAILABLE = 'GitHub contributions are unavailable.';
 
-  function githubActivityView(snapshot) {
+  function githubActivityView(snapshot, options) {
     const github = snapshot && typeof snapshot === 'object' ? snapshot : {};
     const days = Array.isArray(github.days) ? github.days : [];
     if (github.status === 'ready' || days.length) {
-      const graph = githubContributionGraph(github);
+      const graph = githubContributionGraph(github, options);
       return { summary: graph.summary, tableHtml: graph.tableHtml, legendHtml: graph.legendHtml, hint: '' };
     }
     if (github.status === 'unauthenticated') {
@@ -362,6 +387,8 @@
     contributionSummary,
     contributionGrid,
     contributionTableHtml,
+    fitWeeks,
+    lastWeeks,
     contributionLegendHtml,
     contributionGraph,
     githubLevel,
