@@ -5762,6 +5762,13 @@ html.is-windows .settings-panel select option {
   font-weight: 400;
   text-align: left;
 }
+/* The opaque label column only exists to cover days scrolled beneath it. When
+   the grid fits the card (nothing scrolled) it would paint dark blocks behind
+   the weekday labels, so it goes transparent. */
+.home-activity-scroll:not(.is-scrolled) .gh-contrib-grid .gh-dow,
+.home-activity-scroll:not(.is-scrolled) .gh-contrib-grid .gh-corner {
+  background: transparent;
+}
 .gh-contrib-grid thead tr { height: 13px; }
 .gh-contrib-grid .gh-month {
   position: relative;

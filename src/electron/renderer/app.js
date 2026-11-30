@@ -8210,10 +8210,25 @@ function applyHomeActivityScroll(scroller) {
   scroller.classList.toggle('is-scrolled', target > 2);
 }
 
+// The contribution table shows only the weeks that fit (see renderHomeTrendsModule).
+// When the measured width changes how many fit, re-render Home once with it.
+function homeActivityRefit(scroller) {
+  if (!scroller.querySelector('.gh-contrib-grid')) return false;
+  const width = scroller.clientWidth;
+  if (!(width > 0)) return false;
+  const graph = window.TokenMonitorContributionGraph;
+  const changed = graph.fitWeeks(width) !== graph.fitWeeks(state.homeActivityWidth || 0);
+  state.homeActivityWidth = width;
+  if (!changed) return false;
+  renderHome();
+  return true;
+}
+
 function setupHomeActivityScroller(scroller, onReady = null) {
   let drag = null;
   let readySignaled = false;
   const applySettledLayout = () => {
+    if (homeActivityRefit(scroller)) return;
     applyHomeActivityScroll(scroller);
     if (readySignaled || typeof onReady !== 'function') return;
     const svg = scroller.querySelector('.dash-heatmap');
@@ -8767,11 +8782,14 @@ function renderHomeTrendsModule() {
   activityScroll.tabIndex = 0;
   activityScroll.setAttribute('role', 'region');
   activityScroll.setAttribute('aria-label', t('home.activityScroll'));
+  // Only the newest weeks that fit the card's measured width, so the grid is
+  // never clipped under its weekday labels (0 until first measured: full year).
+  const activityWeeks = window.TokenMonitorContributionGraph.fitWeeks(state.homeActivityWidth || 0);
   const githubView = source === 'github'
-    ? window.TokenMonitorContributionGraph.githubActivityView(state.githubContributions)
+    ? window.TokenMonitorContributionGraph.githubActivityView(state.githubContributions, { weeks: activityWeeks })
     : null;
   const contribution = source === 'tokens'
-    ? window.TokenMonitorContributionGraph.contributionGraph(points, { endDate: today })
+    ? window.TokenMonitorContributionGraph.contributionGraph(points, { endDate: today, weeks: activityWeeks })
     : null;
   const tableHtml = githubView ? githubView.tableHtml : contribution.tableHtml;
   const legendHtml = githubView ? githubView.legendHtml : contribution.legendHtml;
