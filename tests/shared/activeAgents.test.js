@@ -58,7 +58,7 @@ test('the liveRate resource and the Activity card share one active-agent reading
   const app = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'electron', 'renderer', 'app.js'), 'utf8');
   assert.match(app, /TokenMonitorActiveAgents\.activeAgentSummary\(entries, now/);
   // Renderer device records have no sessions; the card reads today's aggregate.
-  assert.match(app, /state\.stats\?\.periods\?\.today;\n  const entries = today/);
+  assert.match(app, /state\.stats\?\.periods\?\.today;\n {2}const entries = today/);
   assert.match(app, /renderActivityAgents\(contributionSummary\)/);
   // Repainted in place, so the reconciler must treat it as an island.
   assert.match(app, /contributionSummary\.dataset\.domIsland = 'activity-agents';/);

@@ -8692,15 +8692,41 @@ function renderActivityAgents(node) {
   }
 }
 
+function bindActivityGraphControls() {
+  if (state.activityGraphControlsBound || !els.homePanel) return;
+  state.activityGraphControlsBound = true;
+  els.homePanel.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-activity-source]');
+    if (!button || !els.homePanel.contains(button)) return;
+    const source = button.dataset.activitySource === 'tokens' ? 'tokens' : 'github';
+    if ((state.settings?.activityGraph === 'tokens' ? 'tokens' : 'github') === source) return;
+    state.settings = { ...(state.settings || {}), activityGraph: source };
+    render();
+    void saveSettings({ activityGraph: source });
+  });
+}
+
+function appendActivitySourceToolbar(parent, source) {
+  const holder = document.createElement('div');
+  holder.innerHTML = window.TokenMonitorContributionGraph.activitySourceToolbarHtml(source, {
+    github: t('settings.home.activityGraph.github'),
+    tokens: t('settings.home.activityGraph.tokens'),
+    label: t('settings.home.activityGraph')
+  });
+  parent.append(holder.firstElementChild);
+}
+
 function renderHomeTrendsModule() {
   const charts = window.TokenMonitorUsageCharts;
+  const source = state.settings?.activityGraph === 'tokens' ? 'tokens' : 'github';
   const historyEnabled = state.settings?.historyEnabled !== false;
   const preview = state.stats?.historyPreview || { daily: [] };
   const history = homeOverviewApi.pickHomeHistory(state.homeHistory, preview);
   const rawDaily = history.daily || [];
   const summary = state.stats?.historyPreview?.summary;
   const hasLifetimeActivity = summary?.activeDaysComplete === true && summary.activeDays > 0;
-  if (!historyEnabled || (rawDaily.length === 0 && !hasLifetimeActivity)) {
+  const hasTokenHistory = historyEnabled && (rawDaily.length > 0 || hasLifetimeActivity);
+  if (source === 'tokens' && !hasTokenHistory) {
     const { module, body } = homeModuleShell('trends', t('home.activity'), 'trends');
     const empty = document.createElement('div');
     empty.className = 'home-module-empty';
@@ -8728,29 +8754,46 @@ function renderHomeTrendsModule() {
   // The key must be the LOCAL day: the period being patched in is local-day scoped.
   const today = charts.localDayKey();
   const todayPeriod = state.stats?.periods?.today;
-  const points = homeOverviewApi.patchDailyToday(
+  const points = hasTokenHistory ? homeOverviewApi.patchDailyToday(
     rawDaily,
     today,
     Number(todayPeriod?.totalTokens || 0),
     Number(todayPeriod?.costUsd || 0),
     Number(todayPeriod?.unpricedTokens || 0)
-  );
+  ) : rawDaily;
   const { module, body } = homeModuleShell('trends', t('home.activity'), 'trends');
   const activityScroll = document.createElement('div');
   activityScroll.className = 'home-activity-scroll';
   activityScroll.tabIndex = 0;
   activityScroll.setAttribute('role', 'region');
   activityScroll.setAttribute('aria-label', t('home.activityScroll'));
-  const activityCanvas = document.createElement('div');
-  activityCanvas.className = 'home-activity-canvas';
-  const contribution = window.TokenMonitorContributionGraph.contributionGraph(points, { endDate: today });
-  activityCanvas.innerHTML = contribution.tableHtml;
-  activityScroll.append(activityCanvas);
+  const githubView = source === 'github'
+    ? window.TokenMonitorContributionGraph.githubActivityView(state.githubContributions)
+    : null;
+  const contribution = source === 'tokens'
+    ? window.TokenMonitorContributionGraph.contributionGraph(points, { endDate: today })
+    : null;
+  const tableHtml = githubView ? githubView.tableHtml : contribution.tableHtml;
+  const legendHtml = githubView ? githubView.legendHtml : contribution.legendHtml;
   const contributionBlock = document.createElement('div');
   contributionBlock.className = 'gh-contrib';
-  // The card's headline is who is working now, not the year's total: the live
-  // active-agent count and a mark per model vendor. The year total stays in the
-  // calendar table's own accessible label.
+  const head = document.createElement('div');
+  head.className = 'gh-contrib-head';
+  if (githubView && (githubView.summary || githubView.hint)) {
+    const heading = document.createElement('p');
+    heading.className = githubView.hint ? 'gh-contrib-hint' : 'gh-contrib-summary';
+    heading.textContent = githubView.hint || githubView.summary;
+    head.append(heading);
+  }
+  if (source === 'github' && state.githubContributions?.login) {
+    const login = document.createElement('span');
+    login.className = 'gh-login-name';
+    login.textContent = state.githubContributions.login;
+    head.append(login);
+  }
+  appendActivitySourceToolbar(head, source);
+  // Who is working now stays on its own line. The GitHub heading is the
+  // contribution total; the token view keeps this as its headline.
   const contributionSummary = document.createElement('p');
   contributionSummary.className = 'gh-contrib-summary gh-contrib-agents';
   // An island: Home's reconciler keeps the live line's own children, and this
@@ -8760,10 +8803,24 @@ function renderHomeTrendsModule() {
   renderActivityAgents(contributionSummary);
   const liveAgents = els.homePanel?.querySelector('.gh-contrib-agents');
   if (liveAgents) renderActivityAgents(liveAgents);
-  const contributionLegend = document.createElement('div');
-  contributionLegend.className = 'gh-contrib-legend';
-  contributionLegend.innerHTML = contribution.legendHtml;
-  contributionBlock.append(contributionSummary, activityScroll, contributionLegend);
+  contributionBlock.append(head, contributionSummary);
+  if (tableHtml) {
+    const activityCanvas = document.createElement('div');
+    activityCanvas.className = 'home-activity-canvas';
+    activityCanvas.innerHTML = tableHtml;
+    activityScroll.append(activityCanvas);
+    contributionBlock.append(activityScroll);
+  }
+  if (legendHtml) {
+    const contributionLegend = document.createElement('div');
+    contributionLegend.className = 'gh-contrib-legend';
+    contributionLegend.innerHTML = legendHtml;
+    contributionBlock.append(contributionLegend);
+  }
+  if (!hasTokenHistory) {
+    body.append(contributionBlock);
+    return module;
+  }
   const linePoints = charts.clampDaily(points, 45);
   const trendSummary = homeOverviewApi.homeTrendSummary(linePoints);
   const longRangePeak = homeOverviewApi.longRangePeakDayTokens({
@@ -8828,7 +8885,10 @@ function renderHome() {
   if (!els.homePanel) return;
   const period = state.stats.periods?.[state.period] || { totalTokens: 0, costUsd: 0, clients: {} };
   const moduleIds = homeModuleIds();
-  if (moduleIds.includes('trends')) void loadHomeHistory();
+  if (moduleIds.includes('trends')) {
+    if (typeof bindActivityGraphControls === 'function') bindActivityGraphControls();
+    void loadHomeHistory();
+  }
   if (moduleIds.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'home-empty';
@@ -12700,6 +12760,32 @@ function renderHomeActivitySettings() {
     ['compact', 'exact'].map((mode) => [mode, `settings.home.trendTokens.${mode}`]),
     state.settings?.showExactHomeTrendTokens === true ? 'exact' : 'compact',
     (mode) => saveSettings({ showExactHomeTrendTokens: mode === 'exact' }));
+  row('activityGraph', 'settings.home.activityGraph',
+    [['github', 'settings.home.activityGraph.github'], ['tokens', 'settings.home.activityGraph.tokens']],
+    state.settings?.activityGraph === 'tokens' ? 'tokens' : 'github',
+    (graph) => saveSettings({ activityGraph: graph }));
+  const loginRow = document.createElement('div');
+  loginRow.className = 'settings-item';
+  const loginText = document.createElement('span');
+  loginText.className = 'settings-item-text';
+  const loginTitle = document.createElement('span');
+  loginTitle.className = 'settings-item-title';
+  loginTitle.textContent = t('settings.home.githubLogin');
+  loginText.append(loginTitle);
+  const loginInput = document.createElement('input');
+  loginInput.type = 'text';
+  loginInput.className = 'gh-login-input';
+  loginInput.value = state.settings?.githubLogin || '';
+  loginInput.spellcheck = false;
+  loginInput.autocomplete = 'off';
+  loginInput.placeholder = t('settings.home.githubLoginPlaceholder');
+  loginInput.setAttribute('aria-label', loginTitle.textContent);
+  loginInput.addEventListener('change', () => {
+    void saveSettings({ githubLogin: loginInput.value.trim() }).then(renderHomeIfVisible);
+  });
+  loginRow.append(loginText, loginInput);
+  addRenderedSettingReset(loginRow, loginText, loginTitle, 'githubLogin');
+  wrap.append(loginRow);
   return wrap;
 }
 
@@ -15971,6 +16057,18 @@ async function init() {
   // Tray startup also needs its saved appearance prepared before native show.
   applyVisibleSettingsAppearance();
   initialSettingsApplied = true;
+  let githubContributionRevision = 0;
+  window.tokenMonitor.onGithubContributions?.((next) => {
+    githubContributionRevision += 1;
+    state.githubContributions = next;
+    renderHomeIfVisible();
+  });
+  const seenGithubContributions = githubContributionRevision;
+  void window.tokenMonitor.getGithubContributions?.().then((snapshot) => {
+    if (githubContributionRevision !== seenGithubContributions || !snapshot) return;
+    state.githubContributions = snapshot;
+    renderHomeIfVisible();
+  }).catch(() => {});
   // A tray action can arrive at did-finish-load, before this asynchronous init
   // finishes. Replay it now, before the window can announce appearance, so the
   // first painted frame is the requested view or settings section.

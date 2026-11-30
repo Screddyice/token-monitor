@@ -15,7 +15,7 @@ test('the app projects defaults only for settings with a reset control', () => {
   const html = read('renderer/index.html');
   const keys = Array.from(html.matchAll(/data-reset-setting="([^"]+)"/g), match => match[1]);
   keys.push(
-    'heatmapMetric', 'homeActiveDaysWindow', 'showExactHomeTrendTokens', 'homeModuleCounts',
+    'heatmapMetric', 'githubLogin', 'activityGraph', 'homeActiveDaysWindow', 'showExactHomeTrendTokens', 'homeModuleCounts',
     'homeLimitDisplayMode', 'showHomeLimitBars', 'showHomeLimitProviderNames', 'homeLimitAccountCount', 'homeVendorColors', 'homeSessionDisplayMode',
     'historyIntervalMs', 'sessionContextMetric', 'limitsHistoryOpenMode', 'modelRankingMetric', 'serviceStatusRefreshMs', 'workbuddyQuotaTotalEnabled'
   );

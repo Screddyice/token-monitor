@@ -33,6 +33,7 @@ const fontSettingsApi = require('../shared/fontSettings');
 const motionPreferenceApi = require('./motionPreference');
 const tokenNumberAnimationApi = require('./tokenNumberAnimation');
 const { createRepositoryStars } = require('./repositoryStars');
+const { createGithubContributions, normalizeGithubLogin, normalizeActivityGraph } = require('./githubContributions');
 const { clearBackgroundImage, getBackgroundImage, importBackgroundImage } = require('./backgroundImage');
 const { createClientSourceIpcHandlers } = require('./clientSourceIpc');
 const { detectWslClientsAsync } = require('../shared/wslUsage');
@@ -649,6 +650,8 @@ function defaultSettings() {
     compactTokenUnits: 'western',
     tokenRateMode: 'speed',
     heatmapMetric: 'cost',
+    githubLogin: '',
+    activityGraph: 'github',
     modelRankingMetric: 'tokens',
     homeActiveDaysWindow: 'all',
     showExactHomeTrendTokens: false,
@@ -833,7 +836,7 @@ function resettableSettingsDefaults() {
   const defaults = defaultSettings();
   const keys = [
     'language', 'startAtLogin', 'automaticAppUpdates', 'discordRpcEnabled',
-    'periodMonthMode', 'currency', 'heatmapMetric', 'homeActiveDaysWindow', 'showExactHomeTrendTokens',
+    'periodMonthMode', 'currency', 'heatmapMetric', 'githubLogin', 'activityGraph', 'homeActiveDaysWindow', 'showExactHomeTrendTokens',
     'homeModuleCounts', 'homeLimitDisplayMode', 'showHomeLimitBars', 'showHomeLimitProviderNames', 'homeLimitAccountCount',
     'homeVendorColors', 'homeSessionDisplayMode',
     'historyIntervalMs', 'sessionContextMetric', 'limitsHistoryOpenMode', 'modelRankingMetric', 'serviceStatusRefreshMs',
@@ -2205,6 +2208,8 @@ function readSettings() {
     merged.collectionIntervalMs = normalizeCollectionIntervalMs(merged.collectionIntervalMs);
     merged.syncUploadIntervalMs = normalizeSyncUploadIntervalMs(merged.syncUploadIntervalMs);
     merged.heatmapMetric = normalizeHeatmapMetric(merged.heatmapMetric);
+    merged.githubLogin = normalizeGithubLogin(merged.githubLogin);
+    merged.activityGraph = normalizeActivityGraph(merged.activityGraph);
     merged.modelRankingMetric = normalizeRankingMetric(merged.modelRankingMetric);
     merged.homeActiveDaysWindow = normalizeHomeActiveDaysWindow(merged.homeActiveDaysWindow);
     merged.showExactHomeTrendTokens = parseBoolean(merged.showExactHomeTrendTokens, false);
@@ -5482,6 +5487,27 @@ async function pushSystemUiThemeAfterChange() {
   });
 }
 
+let githubContributionsClient = null;
+
+function publishGithubContributions(snapshot) {
+  for (const win of [mainWindow, dashboardWindow]) {
+    if (!win || win.isDestroyed()) continue;
+    try { win.webContents.send('github:contributions', snapshot); } catch (_) {}
+  }
+}
+
+function githubContributions() {
+  if (!githubContributionsClient) {
+    githubContributionsClient = createGithubContributions({
+      cachePath: path.join(app.getPath('userData'), 'github-contributions.json'),
+      userAgent: `token-monitor/${app.getVersion()}`,
+      login: settings?.githubLogin || '',
+      onUpdate: publishGithubContributions
+    });
+  }
+  return githubContributionsClient;
+}
+
 function pushSettingsToRenderer() {
   const payload = settingsForRenderer();
   limitsHistoryController?.refresh();
@@ -7528,6 +7554,7 @@ function createWindow(boundsOverride, options = {}) {
   win.on('focus', () => {
     if (win === mainWindow) cancelMainWindowHibernate();
     stopFloatingBubbleAutoCollapseTimer();
+    if (typeof githubContributions === 'function') void githubContributions().noteFocus();
   });
   win.on('blur', () => {
     limitsHistoryController?.hide();
@@ -7771,6 +7798,9 @@ function createDashboardWindow() {
   win.on('unresponsive', () => {
     if (!win.isVisible()) discardFailedDashboardWindow(win, 'renderer became unresponsive while opening');
   });
+  win.on('focus', () => {
+    if (typeof githubContributions === 'function') void githubContributions().noteFocus();
+  });
   win.on('closed', () => {
     if (dashboardWindow === win) {
       dashboardWindow = null;
@@ -7948,6 +7978,7 @@ app.whenReady().then(() => {
   });
   applyMacActivationPolicy();
   createWindow();
+  githubContributions().start();
   idleHeapCollector = createIdleHeapCollector({
     isIdle: appIsIdleForHeapCollection,
     collectRenderers: collectIdleRendererHeaps
@@ -8294,6 +8325,16 @@ app.whenReady().then(() => {
     if (patch.collectionIntervalMs !== undefined) normalizedPatch.collectionIntervalMs = normalizeCollectionIntervalMs(patch.collectionIntervalMs, settings.collectionIntervalMs);
     if (patch.syncUploadIntervalMs !== undefined) normalizedPatch.syncUploadIntervalMs = normalizeSyncUploadIntervalMs(patch.syncUploadIntervalMs, settings.syncUploadIntervalMs);
     if (patch.heatmapMetric !== undefined) normalizedPatch.heatmapMetric = normalizeHeatmapMetric(patch.heatmapMetric, settings.heatmapMetric);
+    if (patch.githubLogin !== undefined) {
+      const trimmed = String(patch.githubLogin).trim();
+      normalizedPatch.githubLogin = trimmed === ''
+        ? ''
+        : (normalizeGithubLogin(trimmed) || normalizeGithubLogin(settings.githubLogin));
+    }
+    if (patch.activityGraph !== undefined) normalizedPatch.activityGraph = normalizeActivityGraph(patch.activityGraph);
+    delete normalizedPatch.githubToken;
+    delete normalizedPatch.GITHUB_TOKEN;
+    delete normalizedPatch.ghToken;
     if (patch.homeActiveDaysWindow !== undefined) normalizedPatch.homeActiveDaysWindow = normalizeHomeActiveDaysWindow(patch.homeActiveDaysWindow, settings.homeActiveDaysWindow);
     if (patch.sessionContextMetric !== undefined) normalizedPatch.sessionContextMetric = normalizeSessionContextMetric(patch.sessionContextMetric, settings.sessionContextMetric);
     settings = normalizeWindowBehaviorSettings({
@@ -8555,6 +8596,9 @@ app.whenReady().then(() => {
     const widgetHistorySourceChanged = previousRuntimeSettings.historyEnabled !== settings.historyEnabled;
     if (widgetHistorySourceChanged && !runtimeChange.modeStructural) {
       refreshMacWidgetHistorySource();
+    }
+    if (normalizeGithubLogin(settings.githubLogin) !== normalizeGithubLogin(previousRuntimeSettings.githubLogin)) {
+      void githubContributions().setLogin(settings.githubLogin);
     }
     const limitInvalidations = settingsLimitInvalidationPlan(runtimeChange, limitContext.ensureLimitProvider);
     if (runtimeChange.modeStructural || (receiverPermissionChanged && settings.hubMode === 'host')) {
@@ -8893,6 +8937,7 @@ app.whenReady().then(() => {
     return getNativeMaterialState(win);
   });
   let repositoryStars = null;
+  ipcMain.handle('github:contributions', () => githubContributions().get());
   ipcMain.handle('app:repositoryStars', () => {
     repositoryStars ||= createRepositoryStars({ userAgent: `token-monitor/${app.getVersion()}` });
     return repositoryStars.get();
@@ -9351,6 +9396,7 @@ app.on('render-process-gone', (_event, contents, details) => {
 // taking the quit over would cancel an OS-initiated logout or restart on macOS.
 app.on('before-quit', () => {
   quitRequested = true;
+  if (typeof githubContributionsClient !== 'undefined') githubContributionsClient?.stop();
   cancelMainWindowHibernate();
   idleHeapCollector?.stop();
   limitsHistoryController?.dispose();
