@@ -490,18 +490,55 @@ function balanceStatCards() {
 
 function renderActivity() {
   const end = todayKey();
-  const contribution = window.TokenMonitorContributionGraph.contributionGraph(state.history?.daily || [], { endDate: end });
+  const source = state.settings?.activityGraph === 'tokens' ? 'tokens' : 'github';
+  const githubView = source === 'github'
+    ? window.TokenMonitorContributionGraph.githubActivityView(state.githubContributions)
+    : null;
+  const contribution = source === 'tokens'
+    ? window.TokenMonitorContributionGraph.contributionGraph(state.history?.daily || [], { endDate: end })
+    : null;
   const block = document.createElement('div');
   block.className = 'gh-contrib';
-  const summary = document.createElement('p');
-  summary.className = 'gh-contrib-summary';
-  summary.textContent = contribution.summary;
-  const table = document.createElement('div');
-  table.innerHTML = contribution.tableHtml;
-  const legend = document.createElement('div');
-  legend.className = 'gh-contrib-legend';
-  legend.innerHTML = contribution.legendHtml;
-  block.append(summary, table, legend);
+  const head = document.createElement('div');
+  head.className = 'gh-contrib-head';
+  if (githubView && (githubView.summary || githubView.hint)) {
+    const summary = document.createElement('p');
+    summary.className = githubView.hint ? 'gh-contrib-hint' : 'gh-contrib-summary';
+    summary.textContent = githubView.hint || githubView.summary;
+    head.append(summary);
+  } else if (contribution) {
+    const summary = document.createElement('p');
+    summary.className = 'gh-contrib-summary';
+    summary.textContent = contribution.summary;
+    head.append(summary);
+  }
+  if (source === 'github' && state.githubContributions?.login) {
+    const login = document.createElement('span');
+    login.className = 'gh-login-name';
+    login.textContent = state.githubContributions.login;
+    head.append(login);
+  }
+  const toolbar = document.createElement('div');
+  toolbar.innerHTML = window.TokenMonitorContributionGraph.activitySourceToolbarHtml(source, {
+    github: t('settings.home.activityGraph.github'),
+    tokens: t('settings.home.activityGraph.tokens'),
+    label: t('settings.home.activityGraph')
+  });
+  head.append(toolbar.firstElementChild);
+  const tableHtml = githubView ? githubView.tableHtml : contribution.tableHtml;
+  const legendHtml = githubView ? githubView.legendHtml : contribution.legendHtml;
+  block.append(head);
+  if (tableHtml) {
+    const table = document.createElement('div');
+    table.innerHTML = tableHtml;
+    block.append(table);
+  }
+  if (legendHtml) {
+    const legend = document.createElement('div');
+    legend.className = 'gh-contrib-legend';
+    legend.innerHTML = legendHtml;
+    block.append(legend);
+  }
   els.heatmap.replaceChildren(block);
   els.heatmap.scrollLeft = els.heatmap.scrollWidth;
   animateHeatmapEntry();
@@ -535,7 +572,8 @@ function renderActivity() {
 function renderNow() {
   hideTooltip();
   const hasData = (state.history?.daily || []).length > 0 || (state.history?.monthly || []).length > 0;
-  els.empty.classList.toggle('hidden', hasData);
+  const githubActivity = (state.settings?.activityGraph || 'github') !== 'tokens' && state.tab === 'activity';
+  els.empty.classList.toggle('hidden', hasData || githubActivity);
   els.trendsPane.classList.toggle('hidden', state.tab !== 'trends');
   els.activityPane.classList.toggle('hidden', state.tab !== 'activity');
   els.modeBtns.forEach((b) => b.classList.toggle('active', b.dataset.mode === state.mode));
@@ -694,6 +732,17 @@ async function boot() {
   }
   state.flat = settings.dashboardFlat === true;
   state.heatmapMetric = settings.heatmapMetric || 'cost';
+  let githubContributionRevision = 0;
+  window.tokenMonitor.onGithubContributions?.((next) => {
+    githubContributionRevision += 1;
+    state.githubContributions = next;
+    if (dashboardReady) render();
+  });
+  try {
+    const seen = githubContributionRevision;
+    const snapshot = await window.tokenMonitor.getGithubContributions?.();
+    if (githubContributionRevision === seen && snapshot) state.githubContributions = snapshot;
+  } catch (_) {}
   applyAppearance(settings);
   applyTranslations();
   populateRangeSelect();
@@ -707,6 +756,7 @@ async function boot() {
 // dashboard shares the main window's preload, so it receives the same push.
 window.tokenMonitor.onSettingsPush?.((next) => {
   if (!next) return;
+  const previousGraph = state.settings?.activityGraph === 'tokens' ? 'tokens' : 'github';
   state.settings = { ...(state.settings || {}), ...next };
   if ('dashboardFlat' in next) {
     state.flat = next.dashboardFlat === true;
@@ -746,6 +796,8 @@ window.tokenMonitor.onSettingsPush?.((next) => {
     state.heatmapMetric = nextMetric;
     needsRender = true;
   }
+  const nextGraph = state.settings?.activityGraph === 'tokens' ? 'tokens' : 'github';
+  if (previousGraph !== nextGraph) needsRender = true;
   if (needsRender) render();
 });
 
@@ -833,6 +885,15 @@ els.heatmap.addEventListener('mousemove', (ev) => {
   }, 100);
 });
 els.heatmap.addEventListener('mouseleave', hideTooltip);
+els.heatmap.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-activity-source]');
+  if (!button || !els.heatmap.contains(button)) return;
+  const source = button.dataset.activitySource === 'tokens' ? 'tokens' : 'github';
+  if ((state.settings?.activityGraph || 'github') === source) return;
+  state.settings = { ...(state.settings || {}), activityGraph: source };
+  render();
+  window.tokenMonitor.updateSettings({ activityGraph: source });
+});
 
 let resizeTimer = null;
 window.addEventListener('resize', () => {

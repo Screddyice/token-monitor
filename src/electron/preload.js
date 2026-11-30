@@ -123,6 +123,12 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
   },
   getAppInfo: () => ipcRenderer.invoke('app:getInfo'),
   getRepositoryStars: () => ipcRenderer.invoke('app:repositoryStars'),
+  getGithubContributions: () => ipcRenderer.invoke('github:contributions'),
+  onGithubContributions: (callback) => {
+    const listener = (_event, payload) => { try { callback(payload); } catch (_) {} };
+    ipcRenderer.on('github:contributions', listener);
+    return () => ipcRenderer.removeListener('github:contributions', listener);
+  },
   generateDiagnosticReport: () => ipcRenderer.invoke('diagnostics:generate'),
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
   clientSources: (clientId) => ipcRenderer.invoke('usage:clientSources', clientId),

@@ -101,7 +101,11 @@ test('Home and the dashboard Activity tab both render this graph', () => {
   const home = app.slice(app.indexOf('function renderHomeTrendsModule'), app.indexOf('function renderHomePluginModule'));
   const activity = dashboard.slice(dashboard.indexOf('function renderActivity'), dashboard.indexOf('function renderNow'));
   assert.match(home, /TokenMonitorContributionGraph\.contributionGraph\(/);
+  assert.match(home, /githubActivityView\(/);
   assert.match(activity, /TokenMonitorContributionGraph\.contributionGraph\(/);
+  assert.match(activity, /githubActivityView\(/);
+  assert.match(app, /activitySourceToolbarHtml\(/);
+  assert.match(dashboard, /activitySourceToolbarHtml\(/);
   assert.doesNotMatch(home, /homeModuleShell\('trends', t\('home\.activity'\), 'trends', activeDaysLabel\)/);
   assert.match(html, /<script src="contributionGraph\.js"><\/script>/);
   assert.match(dashHtml, /<script src="contributionGraph\.js"><\/script>/);

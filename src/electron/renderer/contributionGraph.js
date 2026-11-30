@@ -1,9 +1,10 @@
 'use strict';
 
-// Token totals on GitHub's contribution calendar. The squares are not GitHub
-// contribution counts. Levels follow GitHub's documented ContributionLevel:
-// zero is NONE, and the nonzero days are split into four quartile buckets
-// (https://docs.github.com/en/graphql/reference/enums#contributionlevel).
+// Two calendars share GitHub's grid. The token view colors local token totals
+// with quartile levels. The GitHub view copies contributionLevel from GitHub's
+// calendar (https://docs.github.com/en/graphql/reference/enums#contributionlevel)
+// and lets the existing level colors paint the squares. Those colors are
+// GitHub's current primer palette; the API's color field is the older hex set.
 (function exposeContributionGraph(root, factory) {
   const api = factory();
   if (root) root.TokenMonitorContributionGraph = api;
@@ -127,29 +128,7 @@
     return `${tokenLabel} · ${dayLabel}`;
   }
 
-  function contributionGrid(daily, options) {
-    const endDate = options && options.endDate;
-    const { start, end } = contributionRange(endDate);
-    const totals = new Map();
-    for (const row of Array.isArray(daily) ? daily : []) {
-      const key = String(row?.date || '').slice(0, 10);
-      if (!isDayKey(key) || key < start || key > end) continue;
-      totals.set(key, (totals.get(key) || 0) + finiteTokens(row?.tokens));
-    }
-    const thresholds = quartileThresholds([...totals.values()]);
-    const origin = addDaysUTC(start, -dayOfWeekSun(start));
-    const cells = [];
-    for (let key = start; key <= end; key = addDaysUTC(key, 1)) {
-      const index = Math.round((Date.parse(`${key}T00:00:00Z`) - Date.parse(`${origin}T00:00:00Z`)) / 86400000);
-      const tokens = totals.get(key) || 0;
-      cells.push({
-        date: key,
-        tokens,
-        level: contributionLevel(tokens, thresholds),
-        col: Math.floor(index / 7),
-        row: index % 7
-      });
-    }
+  function assembleGrid(cells, start, end, thresholds) {
     const weeks = cells.length ? cells[cells.length - 1].col + 1 : 0;
     const columns = Array.from({ length: weeks }, () => Array(7).fill(null));
     for (const cell of cells) columns[cell.col][cell.row] = cell;
@@ -185,14 +164,107 @@
     };
   }
 
-  function dayCell(day) {
+  function contributionGrid(daily, options) {
+    const endDate = options && options.endDate;
+    const { start, end } = contributionRange(endDate);
+    const totals = new Map();
+    for (const row of Array.isArray(daily) ? daily : []) {
+      const key = String(row?.date || '').slice(0, 10);
+      if (!isDayKey(key) || key < start || key > end) continue;
+      totals.set(key, (totals.get(key) || 0) + finiteTokens(row?.tokens));
+    }
+    const thresholds = quartileThresholds([...totals.values()]);
+    const origin = addDaysUTC(start, -dayOfWeekSun(start));
+    const cells = [];
+    for (let key = start; key <= end; key = addDaysUTC(key, 1)) {
+      const index = Math.round((Date.parse(`${key}T00:00:00Z`) - Date.parse(`${origin}T00:00:00Z`)) / 86400000);
+      const tokens = totals.get(key) || 0;
+      cells.push({
+        date: key,
+        tokens,
+        level: contributionLevel(tokens, thresholds),
+        col: Math.floor(index / 7),
+        row: index % 7
+      });
+    }
+    return assembleGrid(cells, start, end, thresholds);
+  }
+
+  const GITHUB_LEVEL = {
+    NONE: 0,
+    FIRST_QUARTILE: 1,
+    SECOND_QUARTILE: 2,
+    THIRD_QUARTILE: 3,
+    FOURTH_QUARTILE: 4
+  };
+
+  function githubLevel(level) {
+    if (Object.prototype.hasOwnProperty.call(GITHUB_LEVEL, level)) return GITHUB_LEVEL[level];
+    const value = Number(level);
+    return Number.isInteger(value) && value >= 0 && value <= 4 ? value : 0;
+  }
+
+  function githubCount(value) {
+    const count = Number(value);
+    return Number.isFinite(count) && count > 0 ? Math.round(count) : 0;
+  }
+
+  // Days and levels come from GitHub. A local quartile would repaint squares
+  // that GitHub has already bucketed, including ties GitHub split differently.
+  function githubContributionGrid(days) {
+    const byDate = new Map();
+    for (const day of Array.isArray(days) ? days : []) {
+      const key = String(day?.date || '').slice(0, 10);
+      if (!isDayKey(key)) continue;
+      byDate.set(key, {
+        tokens: githubCount(day?.count ?? day?.contributionCount ?? day?.tokens),
+        level: githubLevel(day?.level ?? day?.contributionLevel)
+      });
+    }
+    const keys = [...byDate.keys()].sort();
+    if (!keys.length) return assembleGrid([], '', '', null);
+    const start = keys[0];
+    const end = keys[keys.length - 1];
+    const origin = addDaysUTC(start, -dayOfWeekSun(start));
+    const cells = [];
+    for (let key = start; key <= end; key = addDaysUTC(key, 1)) {
+      const index = Math.round((Date.parse(`${key}T00:00:00Z`) - Date.parse(`${origin}T00:00:00Z`)) / 86400000);
+      const day = byDate.get(key);
+      cells.push({
+        date: key,
+        tokens: day ? day.tokens : 0,
+        level: day ? day.level : 0,
+        col: Math.floor(index / 7),
+        row: index % 7
+      });
+    }
+    return assembleGrid(cells, start, end, null);
+  }
+
+  function githubContributionTooltip(count, date) {
+    const key = String(date || '').slice(0, 10);
+    const when = isDayKey(key) ? longDate(key) : String(date || '');
+    const total = Math.round(githubCount(count));
+    if (total <= 0) return `No contributions on ${when}.`;
+    if (total === 1) return `1 contribution on ${when}.`;
+    return `${grouped(total)} contributions on ${when}.`;
+  }
+
+  function githubContributionSummary(totalContributions) {
+    const total = Math.max(0, Math.round(Number(totalContributions) || 0));
+    if (total === 1) return '1 contribution in the last year';
+    return `${grouped(total)} contributions in the last year`;
+  }
+
+  function dayCell(day, tooltipFor) {
     if (!day) return '<td class="gh-day gh-day-pad"></td>';
-    const tip = contributionTooltip(day.tokens, day.date);
+    const tip = (tooltipFor || contributionTooltip)(day.tokens, day.date);
     return `<td class="gh-day" role="gridcell" tabindex="0" aria-selected="false" aria-describedby="gh-legend-${day.level}" data-level="${day.level}" data-date="${day.date}" data-d="${day.date}" data-t="${Math.round(day.tokens)}" data-tip="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}"></td>`;
   }
 
-  function contributionTableHtml(model) {
+  function contributionTableHtml(model, options) {
     const grid = model && Array.isArray(model.columns) ? model : contributionGrid([], model);
+    const tooltipFor = options && options.tooltip;
     const months = grid.monthLabels.map((mark) => (
       `<td class="gh-month" colspan="${mark.span}"><span class="gh-sr">${escapeHtml(mark.long)}</span><span aria-hidden="true">${escapeHtml(mark.label)}</span></td>`
     )).join('');
@@ -201,16 +273,21 @@
       grid.columns.forEach((column, index) => {
         if (column[row]) last = index;
       });
-      const cells = grid.columns.slice(0, last + 1).map((column) => dayCell(column[row])).join('');
+      const cells = grid.columns.slice(0, last + 1).map((column) => dayCell(column[row], tooltipFor)).join('');
       const hidden = weekday.visible ? '' : ' gh-dow-clip';
       return `<tr><th class="gh-dow" scope="row"><span class="gh-sr">${weekday.long}</span><span aria-hidden="true" class="gh-dow-text${hidden}">${weekday.short}</span></th>${cells}</tr>`;
     }).join('');
-    const summary = contributionSummary(grid.activeDays, grid.totalTokens);
-    return `<table class="gh-contrib-grid" role="grid" aria-readonly="true" aria-label="${escapeHtml(summary)}"><caption class="gh-sr">Token activity</caption><thead><tr><td class="gh-dow gh-corner"><span class="gh-sr">Day of Week</span></td>${months}</tr></thead><tbody>${rows}</tbody></table>`;
+    const summary = options && options.summary
+      ? options.summary
+      : contributionSummary(grid.activeDays, grid.totalTokens);
+    const caption = options && options.caption ? options.caption : 'Token activity';
+    return `<table class="gh-contrib-grid" role="grid" aria-readonly="true" aria-label="${escapeHtml(summary)}"><caption class="gh-sr">${escapeHtml(caption)}</caption><thead><tr><td class="gh-dow gh-corner"><span class="gh-sr">Day of Week</span></td>${months}</tr></thead><tbody>${rows}</tbody></table>`;
   }
 
-  function contributionLegendHtml() {
-    const names = ['No tokens.', 'Low tokens.', 'Medium-low tokens.', 'Medium-high tokens.', 'High tokens.'];
+  function contributionLegendHtml(kind) {
+    const names = kind === 'github'
+      ? ['No contributions.', 'Low contributions.', 'Medium-low contributions.', 'Medium-high contributions.', 'High contributions.']
+      : ['No tokens.', 'Low tokens.', 'Medium-low tokens.', 'Medium-high tokens.', 'High tokens.'];
     const swatches = names.map((name, level) => (
       `<span class="gh-swatch" id="gh-legend-${level}" data-level="${level}"><span class="gh-sr">${name}</span></span>`
     )).join('');
@@ -227,6 +304,53 @@
     };
   }
 
+  function githubContributionGraph(calendar) {
+    const grid = githubContributionGrid(calendar && calendar.days);
+    const reported = Number(calendar && calendar.totalContributions);
+    const summary = githubContributionSummary(Number.isFinite(reported) && reported >= 0 ? reported : grid.totalTokens);
+    return {
+      ...grid,
+      summary,
+      tableHtml: contributionTableHtml(grid, {
+        summary,
+        tooltip: githubContributionTooltip,
+        caption: 'GitHub contributions'
+      }),
+      legendHtml: contributionLegendHtml('github')
+    };
+  }
+
+  const GITHUB_CONNECT_HINT = 'Connect GitHub (gh auth login)';
+  const GITHUB_UNAVAILABLE = 'GitHub contributions are unavailable.';
+
+  function githubActivityView(snapshot) {
+    const github = snapshot && typeof snapshot === 'object' ? snapshot : {};
+    const days = Array.isArray(github.days) ? github.days : [];
+    if (github.status === 'ready' || days.length) {
+      const graph = githubContributionGraph(github);
+      return { summary: graph.summary, tableHtml: graph.tableHtml, legendHtml: graph.legendHtml, hint: '' };
+    }
+    if (github.status === 'unauthenticated') {
+      return { summary: '', tableHtml: '', legendHtml: '', hint: GITHUB_CONNECT_HINT };
+    }
+    if (github.status === 'unavailable') {
+      return { summary: '', tableHtml: '', legendHtml: '', hint: GITHUB_UNAVAILABLE };
+    }
+    return { summary: '', tableHtml: '', legendHtml: '', hint: '' };
+  }
+
+  function activitySourceToolbarHtml(source, labels) {
+    const selected = source === 'tokens' ? 'tokens' : 'github';
+    const githubLabel = labels && labels.github ? labels.github : 'GitHub';
+    const tokenLabel = labels && labels.tokens ? labels.tokens : 'Tokens';
+    const group = labels && labels.label ? labels.label : 'Activity graph';
+    const button = (value, label) => {
+      const active = value === selected;
+      return `<button type="button" class="gh-source-btn${active ? ' is-active' : ''}" data-activity-source="${value}" aria-pressed="${active ? 'true' : 'false'}">${escapeHtml(label)}</button>`;
+    };
+    return `<div class="gh-source" role="group" aria-label="${escapeHtml(group)}">${button('github', githubLabel)}${button('tokens', tokenLabel)}</div>`;
+  }
+
   return {
     CELL,
     GAP,
@@ -239,6 +363,14 @@
     contributionGrid,
     contributionTableHtml,
     contributionLegendHtml,
-    contributionGraph
+    contributionGraph,
+    githubLevel,
+    githubContributionGrid,
+    githubContributionTooltip,
+    githubContributionSummary,
+    githubContributionGraph,
+    githubActivityView,
+    activitySourceToolbarHtml,
+    GITHUB_CONNECT_HINT
   };
 });
