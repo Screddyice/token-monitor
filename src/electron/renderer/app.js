@@ -8633,14 +8633,15 @@ function updateHomeActivity() {
 
 let activityAgentsTimer = null;
 
-// Active agents in the periods the live rate reads, with the Sessions list's
-// running state (src/shared/sessionLive.js activeAgentSummary, the same
-// reading the speedometer's liveRate resource exposes).
+// Active agents with the Sessions list's running state (src/shared/
+// activeAgents.js, the reading the speedometer's liveRate resource exposes).
+// The renderer's device records carry no sessions (statsPublisher cuts them at
+// the IPC boundary), so this reads today's aggregate, which already merges
+// every device's sessions, the same source the Sessions list reads.
 function activityAgentsReading(now = Date.now()) {
-  const selection = tokenRateApi.selectLiveTokenRatePeriods(
-    state.stats, state.settings?.deviceId, state.settings?.hubMode, 'all'
-  );
-  const summary = window.TokenMonitorActiveAgents.activeAgentSummary(selection.entries, now, { max: 64 });
+  const today = state.stats?.periods?.today;
+  const entries = today && typeof today === 'object' ? [{ id: 'today', period: today }] : [];
+  const summary = window.TokenMonitorActiveAgents.activeAgentSummary(entries, now, { max: 64 });
   const marks = window.TokenMonitorActiveAgents.activeAgentMarks(
     summary.agents, modelVendorFor, (id) => clientsWithIcon.has(id)
   );
@@ -8684,7 +8685,9 @@ function renderActivityAgents(node) {
   if (reading.changeAt) {
     activityAgentsTimer = setTimeout(() => {
       activityAgentsTimer = null;
-      if (node.isConnected) renderActivityAgents(node);
+      // Home reconciles fresh nodes into the live ones, so find the live line.
+      const live = node.isConnected ? node : els.homePanel?.querySelector('.gh-contrib-agents');
+      if (live) renderActivityAgents(live);
     }, Math.min(60_000, Math.max(1_000, reading.changeAt - now + 50)));
   }
 }
@@ -8793,7 +8796,13 @@ function renderHomeTrendsModule() {
   // contribution total; the token view keeps this as its headline.
   const contributionSummary = document.createElement('p');
   contributionSummary.className = 'gh-contrib-summary gh-contrib-agents';
+  // An island: Home's reconciler keeps the live line's own children, and this
+  // line is repainted in place instead (here and by its status timer). Letting
+  // the reconciler diff it after an in-place repaint duplicated its contents.
+  contributionSummary.dataset.domIsland = 'activity-agents';
   renderActivityAgents(contributionSummary);
+  const liveAgents = els.homePanel?.querySelector('.gh-contrib-agents');
+  if (liveAgents) renderActivityAgents(liveAgents);
   contributionBlock.append(head, contributionSummary);
   if (tableHtml) {
     const activityCanvas = document.createElement('div');
@@ -17277,6 +17286,17 @@ els.refreshButton.addEventListener('click', () => {
 els.minButton.addEventListener('click', (event) => {
   if (event.detail > 0) els.minButton.blur();
   window.tokenMonitor.minimize();
+});
+// In tray mode Escape closes the menu-bar popover, the same as its close
+// button, when nothing inside it (a menu, search, detail or settings) used the
+// key first. Window-level, so every document and element handler runs first.
+window.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+  if (state.settings?.trayMode !== true) return;
+  if (isSettingsPanelOpen() || state.openSession || state.periodMenuOpen) return;
+  if (document.querySelector(':popover-open, dialog[open]')) return;
+  event.preventDefault();
+  window.tokenMonitor.close();
 });
 els.closeButton.addEventListener('click', (event) => {
   if (event.detail > 0) els.closeButton.blur();
