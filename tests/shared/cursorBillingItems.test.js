@@ -58,7 +58,7 @@ function tmp(t) {
 
 // Answers like the v2 endpoint: items inside [startTime, endTime), paginated.
 // The legacy endpoint answers with pre-merge events and their conversations.
-function fakeEndpoint(items, { pageSize = 2, status = 200, legacy = [], legacyStatus = 200 } = {}) {
+function fakeEndpoint(items, { pageSize = 2, status = 200, legacy = [], legacyStatus = 200, rejectProducts = [] } = {}) {
   const calls = [];
   const legacyCalls = [];
   const fetch = async (url, init = {}) => {
@@ -75,8 +75,11 @@ function fakeEndpoint(items, { pageSize = 2, status = 200, legacy = [], legacySt
     const start = Date.parse(parsed.searchParams.get('startTime'));
     const end = Date.parse(parsed.searchParams.get('endTime'));
     assert.ok(end - start <= 31 * 24 * 3600 * 1000, 'window must not exceed 31 days');
-    assert.deepEqual(parsed.searchParams.getAll('product'), ['cursor']);
-    const inRange = items.filter((it) => Date.parse(it.eventTime) >= start && Date.parse(it.eventTime) < end);
+    const products = parsed.searchParams.getAll('product');
+    assert.equal(products.length, 1, 'one product per request');
+    if (rejectProducts.includes(products[0])) return { status: 400, ok: false, json: async () => ({}) };
+    const inRange = items.filter((it) => Date.parse(it.eventTime) >= start && Date.parse(it.eventTime) < end
+      && (it.product || 'cursor') === products[0]);
     const offset = Number(parsed.searchParams.get('cursor') || 0);
     const data = inRange.slice(offset, offset + pageSize);
     const more = offset + pageSize < inRange.length;
@@ -95,10 +98,14 @@ test('billing item maps to the legacy row tokscale parses, with the real event t
   assert.equal(total, 60126, 'token meters sum to the dashboard total');
   assert.equal(row.chargedCents, undefined, '$0 included usage leaves pricing to tokscale');
   assert.equal(row.usageEventId, row.billingItemId);
+  assert.equal(row.product, 'cursor');
 });
 
-test('only Cursor usage items become rows', () => {
-  assert.equal(billingItemToUsageEvent(item('2026-11-30T07:26:00.000Z', { product: 'grok-bot' })), null);
+test('only Cursor and Grok Bot usage items become rows', () => {
+  assert.equal(billingItemToUsageEvent(item('2026-11-30T07:26:00.000Z', { product: 'grok-bot' })).model, 'grok-4.7-high-fast');
+  // Grok Build is the local Grok CLI, already read from ~/.grok.
+  assert.equal(billingItemToUsageEvent(item('2026-11-30T07:26:00.000Z', { product: 'grok-build' })), null);
+  assert.equal(billingItemToUsageEvent(item('2026-11-30T07:26:00.000Z', { product: 'api' })), null);
   assert.equal(billingItemToUsageEvent(item('2026-11-30T07:26:00.000Z', { chargeCategory: 'credit' })), null);
   const charged = billingItemToUsageEvent(item('2026-11-30T07:26:00.000Z', { pricing: { contracted: '0.0123000000' } }));
   assert.equal(charged.chargedCents, 1.23);
@@ -118,9 +125,10 @@ test('cold sync backfills November usage, replaces frozen legacy rows and keeps 
   assert.equal(result.synced, true);
   const cache = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.deepEqual(Object.keys(cache), ['_owner', '_tokscale', 'totalUsageEventsCount', 'usageEventsDisplay', '_tokenMonitorBillingV2', 'zzTokscaleOwner']);
-  assert.equal(cache.totalUsageEventsCount, 5);
+  assert.equal(cache.totalUsageEventsCount, 6, 'Grok Bot usage is kept beside Cursor usage');
   const days = cache.usageEventsDisplay.map((row) => new Date(Number(row.timestamp)).toISOString().slice(0, 10));
-  assert.deepEqual(days, ['2026-11-30', '2026-11-23', '2026-11-19', '2026-10-20', '2026-01-31']);
+  assert.deepEqual(days, ['2026-11-30', '2026-11-29', '2026-11-23', '2026-11-19', '2026-10-20', '2026-01-31']);
+  assert.ok(cache.usageEventsDisplay.some((row) => row.billingItemId === 'grok'));
   assert.ok(!cache.usageEventsDisplay.some((row) => row.usageEventId === 'legacy-1'), 'legacy duplicate dropped');
   assert.equal(cache._tokenMonitorBillingV2.backfillComplete, true);
 });
@@ -135,8 +143,9 @@ test('incremental sync only re-reads from the last covered time', async (t) => {
   const second = fakeEndpoint(items);
   const result = await syncCursorBillingItems({ cacheDir: dir, fetch: second.fetch, now: () => later, readActiveAccount: () => ACCOUNT });
   assert.equal(result.rows, 2);
-  assert.equal(second.calls.length, 1);
-  assert.equal(Date.parse(second.calls[0].startTime), NOW - 60 * 60 * 1000);
+  // One window, read once per usage product.
+  assert.deepEqual(second.calls.map((call) => call.product), ['cursor', 'grok-bot']);
+  assert.ok(second.calls.every((call) => Date.parse(call.startTime) === NOW - 60 * 60 * 1000));
 });
 
 test('pre-merge rows keep their legacy conversation so recorded sessions are not counted twice', async (t) => {
@@ -223,4 +232,30 @@ test('runCursorSync routes through billing items before tokscale', async () => {
   });
   assert.deepEqual(seen, [1000]);
   assert.equal(result.viaLegacy, 'function');
+});
+
+test('a rejected Grok Bot read never hides Cursor usage', async (t) => {
+  const dir = tmp(t);
+  const file = legacyCache(dir);
+  const items = [item('2026-11-30T07:26:00.000Z'), item('2026-11-30T07:20:00.000Z', { product: 'grok-bot', billingItemId: 'grok' })];
+  const { fetch } = fakeEndpoint(items, { rejectProducts: ['grok-bot'] });
+  const result = await syncCursorBillingItems({ cacheDir: dir, fetch, now: () => NOW, readActiveAccount: () => ACCOUNT });
+  assert.equal(result.synced, true);
+  const cache = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(cache.usageEventsDisplay.map((row) => row.billingItemId), ['bi-2026-11-30T07:26:00.000Z']);
+});
+
+test('a cache covered before Grok Bot refills from scratch', async (t) => {
+  const dir = tmp(t);
+  const file = legacyCache(dir);
+  const cache = JSON.parse(fs.readFileSync(file, 'utf8'));
+  cache._tokenMonitorBillingV2 = { version: 1, accountId: ACCOUNT.id, coveredFromMs: NOW - 400 * 86400000, coveredToMs: NOW - 60000, backfillComplete: true, legacyLinked: true };
+  fs.writeFileSync(file, JSON.stringify(cache));
+  const items = [item('2026-11-30T02:00:00.000Z', { product: 'grok-bot', billingItemId: 'grok-early' })];
+  const { fetch, calls } = fakeEndpoint(items);
+  await syncCursorBillingItems({ cacheDir: dir, fetch, now: () => NOW, readActiveAccount: () => ACCOUNT });
+  assert.ok(calls.some((call) => call.product === 'grok-bot' && Date.parse(call.startTime) <= Date.parse('2026-11-30T02:00:00.000Z')));
+  const next = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.ok(next.usageEventsDisplay.some((row) => row.billingItemId === 'grok-early'));
+  assert.equal(next._tokenMonitorBillingV2.version, 2);
 });

@@ -28,7 +28,12 @@ const CORRECTION_WINDOW_MS = 60 * 60 * 1000;
 // How far back a cold backfill looks for history.
 const BACKFILL_HORIZON_MS = 400 * DAY_MS;
 const META_KEY = '_tokenMonitorBillingV2';
-const META_VERSION = 1;
+// 2: Grok Bot items joined the cache, so caches covered before that refill.
+const META_VERSION = 2;
+// Billing products whose usage lands in this cache. Grok Bot runs in the cloud
+// on the same unified plan and no local reader sees it. Grok Build is left out:
+// the Grok CLI writes it to ~/.grok, which the Grok client already counts.
+const USAGE_PRODUCTS = ['cursor', 'grok-bot'];
 
 class BillingItemsUnsupportedError extends Error {}
 
@@ -48,7 +53,7 @@ function cents(pricing) {
 // tokscale prices the tokens itself, as it does for any unpriced event.
 function billingItemToUsageEvent(item) {
   if (!item || typeof item !== 'object') return null;
-  if (item.product !== 'cursor' || item.chargeCategory !== 'usage') return null;
+  if (!USAGE_PRODUCTS.includes(item.product) || item.chargeCategory !== 'usage') return null;
   const id = typeof item.billingItemId === 'string' ? item.billingItemId.trim() : '';
   const time = Date.parse(item.eventTime);
   if (!id || !Number.isFinite(time) || time <= 0) return null;
@@ -67,6 +72,8 @@ function billingItemToUsageEvent(item) {
     isTokenBasedCall: item.hasTokenMeters === true,
     kind: `USAGE_EVENT_KIND_${String(item.usageType || 'included').toUpperCase()}`,
     model,
+    // Which billing product it came from (cursor or grok-bot); readers ignore it.
+    product: item.product,
     timestamp: String(time),
     tokenUsage,
     usageEventId: id
@@ -121,7 +128,7 @@ function addConversations(byTime, rows) {
   }
 }
 
-async function fetchWindow({ sessionToken, startMs, endMs, fetchImpl, signal }) {
+async function fetchProductWindow({ sessionToken, startMs, endMs, product, fetchImpl, signal }) {
   const items = [];
   let cursor;
   for (let page = 0; page < MAX_PAGES_PER_WINDOW; page += 1) {
@@ -132,7 +139,7 @@ async function fetchWindow({ sessionToken, startMs, endMs, fetchImpl, signal }) 
       endTime: new Date(endMs).toISOString(),
       pageSize: String(PAGE_SIZE)
     });
-    query.append('product', 'cursor');
+    query.append('product', product);
     if (cursor) query.set('cursor', cursor);
     const response = await fetchImpl(`${BILLING_ITEMS_URL}?${query}`, {
       method: 'GET',
@@ -154,6 +161,22 @@ async function fetchWindow({ sessionToken, startMs, endMs, fetchImpl, signal }) 
     cursor = String(next);
   }
   throw new Error('Cursor billing items exceeded the page limit for one window');
+}
+
+// Every usage product for one window. Cursor's own items decide whether the
+// account has billing data at all; another product that the endpoint rejects
+// (other than a rejected session) is skipped so it cannot hide Cursor usage.
+async function fetchWindow(options) {
+  const items = await fetchProductWindow({ ...options, product: USAGE_PRODUCTS[0] });
+  for (const product of USAGE_PRODUCTS.slice(1)) {
+    try {
+      items.push(...await fetchProductWindow({ ...options, product }));
+    } catch (err) {
+      throwIfAborted(options.signal);
+      if (err?.syncDetailCode === 'auth') throw err;
+    }
+  }
+  return items;
 }
 
 function readCache(file, fsImpl) {
@@ -307,6 +330,7 @@ async function syncCursorUsageWithBillingItems({ runLegacy, sync = syncCursorBil
 
 module.exports = {
   BILLING_ITEMS_URL,
+  USAGE_PRODUCTS,
   BillingItemsUnsupportedError,
   billingItemToUsageEvent,
   syncCursorBillingItems,
