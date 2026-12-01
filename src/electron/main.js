@@ -404,6 +404,7 @@ const {
   customScanPathLimitError,
   normalizeCustomScanPaths
 } = require('../shared/customScanPaths');
+const { screddyClaudeProjectDirs } = require('../shared/providers/claude/screddyHomes');
 const {
   canRefreshUsageRuntime,
   drainPendingUsageClientRefreshes: drainPendingUsageClientRefreshQueue,
@@ -950,6 +951,7 @@ function electronUsageConfig(errorPrefix, { synced = false } = {}) {
     agentRuntime: 'electron-widget',
     commandTimeoutMs: 120 * 1000,
     defaultDeviceId: defaultDeviceId(),
+    extraClaudeProjectDirs: screddyClaudeProjectDirs(),
     intervalMs: collectorIntervalMs(),
     historyIntervalMs: normalizeHistoryIntervalMs(settings.historyIntervalMs),
     watchEnabled: collectorWatchEnabled(),
