@@ -8,7 +8,8 @@ const {
   parseLimitProviders
 } = require('../shared/limits/collector');
 const { normalizeSyncUploadIntervalMs } = require('../shared/syncUploadInterval');
-const { normalizeCustomScanPaths } = require('../shared/customScanPaths');
+const { MAX_CUSTOM_SCAN_PATHS_PER_CLIENT, normalizeCustomScanPaths } = require('../shared/customScanPaths');
+const { withExtraClaudeRoots } = require('../shared/providers/claude/screddyHomes');
 const { limitProviderSettingKeys } = require('../shared/limits/accounts');
 const { normalizeCursorAccountIds } = require('../shared/providers/cursor/account');
 const { limitsAccountConfig } = require('./limits/accountSettings');
@@ -104,7 +105,14 @@ function usageConfigFromSettings(settings = {}, context = {}) {
     clients: clientsCsvForSetting(settings.clients),
     codexDotsEnabled: settings.codexDotsEnabled === true,
     codexDotsVisible: settings.codexDotsVisible !== false,
-    customScanPaths: normalizeCustomScanPaths(settings.customScanPaths),
+    // Automatic Claude roots (Screddy's IDE homes) join the user's own roots
+    // here so watching, Tokscale's extra dirs and the anchor fingerprint all
+    // see them; they are never written back to settings.
+    customScanPaths: withExtraClaudeRoots(
+      normalizeCustomScanPaths(settings.customScanPaths),
+      context.extraClaudeProjectDirs,
+      MAX_CUSTOM_SCAN_PATHS_PER_CLIENT
+    ),
     allTimeSince: normalizeAllTimeSince(settings.allTimeSince),
     commandTimeoutMs: Number(context.commandTimeoutMs || 120 * 1000),
     deviceId: settings.deviceId || context.defaultDeviceId,
