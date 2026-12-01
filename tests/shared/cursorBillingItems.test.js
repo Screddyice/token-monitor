@@ -245,7 +245,7 @@ test('a rejected Grok Bot read never hides Cursor usage', async (t) => {
   assert.deepEqual(cache.usageEventsDisplay.map((row) => row.billingItemId), ['bi-2026-11-30T07:26:00.000Z']);
 });
 
-test('a cache covered before Grok Bot refills from scratch', async (t) => {
+test('a cache covered before Grok Bot catches Grok Bot up without refetching Cursor', async (t) => {
   const dir = tmp(t);
   const file = legacyCache(dir);
   const cache = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -258,4 +258,63 @@ test('a cache covered before Grok Bot refills from scratch', async (t) => {
   const next = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.ok(next.usageEventsDisplay.some((row) => row.billingItemId === 'grok-early'));
   assert.equal(next._tokenMonitorBillingV2.version, 2);
+  assert.equal(next._tokenMonitorBillingV2.extraCoveredFromMs, undefined);
+  // Cursor's own history was already covered: only the overlap is re-read.
+  const cursorCalls = calls.filter((call) => call.product === 'cursor');
+  assert.ok(cursorCalls.length > 0);
+  assert.ok(cursorCalls.every((call) => Date.parse(call.startTime) >= NOW - 60000 - 3600000));
+});
+
+function v1Cache(dir) {
+  const file = legacyCache(dir);
+  const cache = JSON.parse(fs.readFileSync(file, 'utf8'));
+  cache._tokenMonitorBillingV2 = { version: 1, accountId: ACCOUNT.id, coveredFromMs: NOW - 120 * 86400000, coveredToMs: NOW - 60000, backfillComplete: true, legacyLinked: true };
+  fs.writeFileSync(file, JSON.stringify(cache));
+  return file;
+}
+
+test('a failing history window keeps what arrived and resumes there next sync', async (t) => {
+  const dir = tmp(t);
+  const file = v1Cache(dir);
+  const items = [
+    item('2026-11-30T07:26:00.000Z'),
+    item('2026-11-20T07:20:00.000Z', { product: 'grok-bot', billingItemId: 'grok-recent' }),
+    item('2026-09-01T07:20:00.000Z', { product: 'grok-bot', billingItemId: 'grok-old' })
+  ];
+  const ok = fakeEndpoint(items);
+  let failOld = true;
+  const fetch = async (url, init) => {
+    const start = Date.parse(new URL(url).searchParams.get('startTime') || '');
+    if (failOld && Number.isFinite(start) && start < Date.parse('2026-10-15T00:00:00.000Z')) {
+      return { status: 500, ok: false, json: async () => ({}) };
+    }
+    return ok.fetch(url, init);
+  };
+  const first = await syncCursorBillingItems({ cacheDir: dir, fetch, now: () => NOW, readActiveAccount: () => ACCOUNT });
+  assert.equal(first.synced, true);
+  let cache = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const ids = cache.usageEventsDisplay.map((row) => row.billingItemId);
+  assert.ok(ids.includes('bi-2026-11-30T07:26:00.000Z'));
+  assert.ok(ids.includes('grok-recent'));
+  assert.ok(!ids.includes('grok-old'));
+  assert.equal(cache._tokenMonitorBillingV2.version, 1);
+  assert.ok(Number.isFinite(cache._tokenMonitorBillingV2.extraCoveredFromMs));
+  failOld = false;
+  await syncCursorBillingItems({ cacheDir: dir, fetch, now: () => NOW + 60000, readActiveAccount: () => ACCOUNT });
+  cache = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.ok(cache.usageEventsDisplay.some((row) => row.billingItemId === 'grok-old'));
+  assert.equal(cache._tokenMonitorBillingV2.version, 2);
+});
+
+test('history stops before the deadline so the sync still saves', async (t) => {
+  const dir = tmp(t);
+  const file = v1Cache(dir);
+  const { fetch } = fakeEndpoint([item('2026-11-30T07:26:00.000Z')]);
+  let clock = NOW;
+  const slowFetch = async (url, init) => { clock += 8_000; return fetch(url, init); };
+  const result = await syncCursorBillingItems({ cacheDir: dir, fetch: slowFetch, now: () => clock, timeoutMs: 150_000, readActiveAccount: () => ACCOUNT });
+  assert.equal(result.synced, true);
+  assert.ok(clock - NOW <= 150_000, `ran ${(clock - NOW) / 1000}s`);
+  const cache = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.ok(cache.usageEventsDisplay.some((row) => row.billingItemId === 'bi-2026-11-30T07:26:00.000Z'));
 });

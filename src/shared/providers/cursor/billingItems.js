@@ -28,8 +28,13 @@ const CORRECTION_WINDOW_MS = 60 * 60 * 1000;
 // How far back a cold backfill looks for history.
 const BACKFILL_HORIZON_MS = 400 * DAY_MS;
 const META_KEY = '_tokenMonitorBillingV2';
-// 2: Grok Bot items joined the cache, so caches covered before that refill.
+// 2: Grok Bot items joined the cache. A version-1 cache keeps its Cursor
+// coverage and catches Grok Bot up window by window (see extraCoveredFromMs);
+// refetching everything at once ran past the sync timeout and saved nothing.
 const META_VERSION = 2;
+// Stop starting new history windows this long before the sync deadline, so a
+// window in flight never races the caller's abort and loses the whole sync.
+const DEADLINE_MARGIN_MS = 20_000;
 // Billing products whose usage lands in this cache. Grok Bot runs in the cloud
 // on the same unified plan and no local reader sees it. Grok Build is left out:
 // the Grok CLI writes it to ~/.grok, which the Grok client already counts.
@@ -152,7 +157,10 @@ async function fetchProductWindow({ sessionToken, startMs, endMs, product, fetch
       error.syncDetailCode = 'auth';
       throw error;
     }
-    if (!response.ok) throw new Error(`Cursor billing items returned HTTP ${response.status}`);
+    if (!response.ok) {
+      const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+      throw new Error(`Cursor billing items returned HTTP ${response.status} (${product}, ${day(startMs)}..${day(endMs)})`);
+    }
     const body = await response.json();
     if (!body || !Array.isArray(body.data)) throw new Error('Cursor billing items returned an invalid response');
     items.push(...body.data);
@@ -168,12 +176,19 @@ async function fetchProductWindow({ sessionToken, startMs, endMs, product, fetch
 // (other than a rejected session) is skipped so it cannot hide Cursor usage.
 async function fetchWindow(options) {
   const items = await fetchProductWindow({ ...options, product: USAGE_PRODUCTS[0] });
+  items.push(...await fetchExtraProducts(options));
+  return items;
+}
+
+// The non-Cursor products for one window, best effort.
+async function fetchExtraProducts(options) {
+  const items = [];
   for (const product of USAGE_PRODUCTS.slice(1)) {
     try {
       items.push(...await fetchProductWindow({ ...options, product }));
     } catch (err) {
       throwIfAborted(options.signal);
-      if (err?.syncDetailCode === 'auth') throw err;
+      if (err?.syncDetailCode === 'auth' || options.strict) throw err;
     }
   }
   return items;
@@ -227,7 +242,8 @@ async function syncCursorBillingItems(options = {}) {
   const fetchImpl = options.fetch || defaultFetch;
   const clock = options.now || Date.now;
   const now = Number(clock());
-  const deadline = Number.isFinite(options.timeoutMs) ? now + options.timeoutMs : Infinity;
+  const deadline = Number.isFinite(options.timeoutMs)
+    ? now + Math.max(0, options.timeoutMs - Math.min(DEADLINE_MARGIN_MS, options.timeoutMs / 4)) : Infinity;
   const signal = options.signal;
   const account = (options.readActiveAccount || require('./auth').readActiveAccount)({ home: options.home });
   if (!account?.sessionToken) return { synced: false, reason: 'no-account' };
@@ -235,8 +251,16 @@ async function syncCursorBillingItems(options = {}) {
   const initial = readCache(file, fsImpl);
   if (!initial) return { synced: false, reason: 'no-cache' };
 
-  const meta = initial[META_KEY]?.version === META_VERSION && initial[META_KEY]?.accountId === account.id
-    ? { ...initial[META_KEY] } : null;
+  const saved = initial[META_KEY];
+  const meta = saved?.accountId === account.id && (saved.version === META_VERSION || saved.version === 1)
+    ? { ...saved } : null;
+  // A version-1 cache covered Cursor only: the other products still need their
+  // history from coveredToMs back to coveredFromMs.
+  let extraFrom = null;
+  if (meta && Number.isFinite(meta.coveredFromMs) && Number.isFinite(meta.coveredToMs)) {
+    if (Number.isFinite(meta.extraCoveredFromMs)) extraFrom = meta.extraCoveredFromMs;
+    else if (meta.version === 1) extraFrom = meta.coveredToMs - CORRECTION_WINDOW_MS;
+  }
   const floor = now - BACKFILL_HORIZON_MS;
   const ranges = [];
   if (meta && Number.isFinite(meta.coveredToMs)) {
@@ -259,12 +283,35 @@ async function syncCursorBillingItems(options = {}) {
       throwIfAborted(signal);
     }
   }
+  // History is progressive: a window that fails stops this pass but keeps what
+  // already arrived, and the next sync continues from there. Only a rejected
+  // session or an abort fails the sync.
+  const historyFailed = (err) => {
+    throwIfAborted(signal);
+    if (err?.syncDetailCode === 'auth') throw err;
+    return true;
+  };
   const backfilled = [];
   while (backfillFrom > floor && Number(clock()) < deadline) {
     throwIfAborted(signal);
     const startMs = Math.max(floor, backfillFrom - WINDOW_MS);
-    backfilled.push(...await fetchWindow({ sessionToken: account.sessionToken, startMs, endMs: backfillFrom, fetchImpl, signal }));
+    try {
+      backfilled.push(...await fetchWindow({ sessionToken: account.sessionToken, startMs, endMs: backfillFrom, fetchImpl, signal }));
+    } catch (err) {
+      if (historyFailed(err)) break;
+    }
     backfillFrom = startMs;
+  }
+  const extraFloor = meta ? Math.max(floor, meta.coveredFromMs) : floor;
+  while (extraFrom !== null && extraFrom > extraFloor && Number(clock()) < deadline) {
+    throwIfAborted(signal);
+    const startMs = Math.max(extraFloor, extraFrom - WINDOW_MS);
+    try {
+      backfilled.push(...await fetchExtraProducts({ sessionToken: account.sessionToken, startMs, endMs: extraFrom, fetchImpl, signal, strict: true }));
+    } catch (err) {
+      if (historyFailed(err)) break;
+    }
+    extraFrom = startMs;
   }
 
   return withCursorLifecycle(() => {
@@ -290,14 +337,16 @@ async function syncCursorBillingItems(options = {}) {
       if (conversationId && !row.conversationId) row.conversationId = conversationId;
     }
     const rows = [...byId.values()].sort((a, b) => Number(b.timestamp) - Number(a.timestamp));
+    const extraDone = extraFrom === null || extraFrom <= extraFloor;
     const nextMeta = {
-      version: META_VERSION,
+      version: extraDone ? META_VERSION : 1,
       accountId: account.id,
       coveredFromMs: Math.max(floor, Math.min(backfillFrom, meta?.coveredFromMs ?? backfillFrom)),
       coveredToMs: now,
       backfillComplete: backfillFrom <= floor,
       legacyLinked: meta?.legacyLinked === true || legacyConversations !== null
     };
+    if (!extraDone) nextMeta.extraCoveredFromMs = extraFrom;
     writeCache(file, cache, rows, nextMeta, fsImpl);
     return { synced: true, rows: rows.length, added: rows.length - before };
   }, { signal });
