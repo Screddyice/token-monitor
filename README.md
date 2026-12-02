@@ -367,6 +367,8 @@ cp .env.example .env
 npm run hub
 ```
 
+To give each person their own private space on one hub, run `npm run hub:accounts` instead. Each account gets its own device key, which devices send in place of the shared secret, and only sees its own devices. Set `TOKEN_MONITOR_OWNER_EMAIL` alongside `TOKEN_MONITOR_SECRET` to keep the old secret and its existing devices working as the owner's account while devices move over. See [API.md](docs/API.md) for details.
+
 #### Option C — Cloudflare Worker hub (across networks, including iPhone)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Javis603/token-monitor/tree/main/worker)
