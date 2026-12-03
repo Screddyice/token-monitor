@@ -430,6 +430,8 @@ Runtime and packaging scripts explicitly ensure the pinned tokscale binary on ev
 
 For lint and tests, run `npm run verify`. Run `npm run test:coverage` for JavaScript coverage reports; see [testing and coverage](docs/testing.md) for scope, report files and interpretation limits.
 
+In this fork, Crow CI runs `.woodpecker.yaml` on pull requests: the worker sync check, lint, typecheck and tests on Node 22, then lint, typecheck, tests and the cloud collector script on Node 24. Windows, macOS and timezone checks stay in `.github/workflows/ci.yml`.
+
 ## How it works
 
 ```text

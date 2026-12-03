@@ -1,0 +1,26 @@
+# Crow CI. Mirrors the Linux Node 22/24 checks and the cloud-collector job in
+# .github/workflows/ci.yml. The Windows, macOS and timezone jobs stay on GitHub Actions.
+# Containers have no /etc/machine-id, which a Linux process-identity test reads, and the
+# suite runs as a normal user, like GitHub's runner.
+when:
+  - event: pull_request
+  - event: push
+    branch: ${CI_REPO_DEFAULT_BRANCH}
+  - event: manual
+
+steps:
+  node22:
+    image: node:22.22.0-bookworm
+    commands:
+      - node -p "require('crypto').randomBytes(16).toString('hex')" > /etc/machine-id
+      - useradd -m ci && chown -R ci .
+      - su ci -c 'npm ci && npm run sync:worker && git diff --exit-code worker/src/shared && npm run lint && npm run typecheck && npm test'
+
+  node24:
+    image: node:24-bookworm
+    depends_on: [node22]
+    commands:
+      - node -p "require('crypto').randomBytes(16).toString('hex')" > /etc/machine-id
+      - useradd -m ci && chown -R ci .
+      - su ci -c 'npm ci && npm run lint && npm run typecheck && npm test'
+      - su ci -c 'bash tests/cloud/cloud-session-collector.test.sh'
