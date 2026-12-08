@@ -215,6 +215,8 @@ Extend desktop pages with custom content, add plugin pages and settings, and pla
 
 Manage plugins in Settings → Plugins. See the [user guide](https://javis-ai.com/token-monitor/docs/plugins.html?lang=en), [community plugins](https://github.com/Javis603/token-monitor-plugins), [development guide](docs/plugins/author-quickstart.md) and [Plugin API](docs/plugins/README.md). The plugin API is experimental and may change; plugins may need updates. Enable only code you trust: plugins are not sandboxed, and Node backends run with your OS user’s permissions.
 
+A plugin's background backend can read the live token rate while the Token Monitor window is closed. Each time it polls `liveRate`, the rate keeps being measured for the next 30 seconds.
+
 ## Supported Tools in Detail
 
 Token Monitor supports token usage, account-limit checks, and session details separately:

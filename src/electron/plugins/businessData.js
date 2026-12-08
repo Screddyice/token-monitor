@@ -9,6 +9,8 @@ const { setImmediate: immediate } = require('node:timers/promises');
 const { createSessionBacking, buildSessionIndex, isLargeSessionPlan, PAGE_SCRATCH_BYTES } = require('./lazySessions');
 const { createLiveRateResource } = require('./liveRate');
 
+const LIVE_RATE_QUERY_HOLD_MS = 30000;
+
 // Loaders reuse host-owned caches/resolvers. History may read the authenticated
 // host history endpoint. They never collect, probe providers, refresh credentials,
 // or bypass the host scheduler. Their result belongs to one source/
@@ -21,6 +23,9 @@ function createBusinessDataService({ identitySecret = randomBytes(32), loadHisto
   const snapshots = new Map(), subscriptions = new Map(), epochs = new Map(), loaders = new Map();
   const projections = new Map(), budgets = new Map();
   const requests = new Set(), builds = new Map(), pagePins = new Map();
+  // Background backends cannot subscribe, so a liveRate query from one holds tracking
+  // for its scope until it stops asking (owner -> scope -> expiry).
+  const queryHolds = new Map();
   const liveRates = createLiveRateResource({ now, onChange: () => {
     latest = { ...latest, revision: latest.revision + 1 };
     for (const s of subscriptions.values()) if (s.query.resource === 'liveRate') {
@@ -204,7 +209,11 @@ function createBusinessDataService({ identitySecret = randomBytes(32), loadHisto
     return scopes.get(q.filter.deviceId);
   }
   function syncLiveRates() {
-    const scopes = new Set();
+    const scopes = new Set(), at = now();
+    for (const [owner, held] of queryHolds) {
+      for (const [scope, until] of held) if (until <= at) held.delete(scope); else scopes.add(scope);
+      if (!held.size) queryHolds.delete(owner);
+    }
     for (const s of subscriptions.values()) if (s.query.resource === 'liveRate') {
       const scope = liveRateScope(latest, s.query, s.pluginId);
       if (scope !== undefined) scopes.add(scope);
@@ -267,7 +276,7 @@ function createBusinessDataService({ identitySecret = randomBytes(32), loadHisto
     return JSON.parse(JSON.stringify(result));
   }
   // Internal third argument only; it never changes the plugin wire query.
-  async function query(raw, auth, { owner, signal } = {}) {
+  async function query(raw, auth, { owner, signal, holdLiveRate = false } = {}) {
     let request;
     try {
       const a = authority(auth), key = authorityFingerprint(a);
@@ -275,7 +284,7 @@ function createBusinessDataService({ identitySecret = randomBytes(32), loadHisto
         || (owner && [...requests].filter(r => r.owner === owner).length >= 16)) return envelope('budgetExceeded');
       let reject;
       const cancelled = new Promise((_, fail) => { reject = fail; });
-      request = { owner, pluginId: a.pluginId, error: null, cancel(code = 'denied') {
+      request = { owner, holdLiveRate, pluginId: a.pluginId, error: null, cancel(code = 'denied') {
         if (!request.error) { request.error = new Error(code); reject(request.error); }
       }, check() {
         if (request.error) throw request.error;
@@ -426,6 +435,12 @@ function createBusinessDataService({ identitySecret = randomBytes(32), loadHisto
       if (q.resource === 'liveRate') {
         const deviceId = liveRateScope(captured, q, a.pluginId);
         if (deviceId === undefined) return envelope('scopeUnavailable');
+        if (request.holdLiveRate) {
+          const held = queryHolds.get(request.owner) ?? new Map();
+          const fresh = !((held.get(deviceId) ?? 0) > now());
+          held.set(deviceId, now() + LIVE_RATE_QUERY_HOLD_MS); queryHolds.set(request.owner, held);
+          if (fresh) syncLiveRates();
+        }
         captured = { ...latest, extras: { ...latest.extras, liveRate: liveRates.read(deviceId) } };
       }
       const stamp = dependency(captured, q, a.pluginId), qKey = queryKey(q), capturedAt = now();
@@ -595,6 +610,7 @@ function createBusinessDataService({ identitySecret = randomBytes(32), loadHisto
     },
     unsubscribe(owner, id) { const s = subscriptions.get(id); if (!s || s.owner !== owner) return false; stop(s); return true; },
     releaseOwner(owner) {
+      if (queryHolds.delete(owner)) syncLiveRates();
       for (const s of subscriptions.values()) if (s.owner === owner) stop(s);
       for (const request of requests) if (request.owner === owner) request.cancel();
       for (const [id, s] of snapshots) if (s.lazy) {
