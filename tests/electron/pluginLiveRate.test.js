@@ -223,6 +223,23 @@ test('formal subscriptions invalidate on live/idle/expiry, reset on source chang
   assert.equal(time.timers.size, 0);
 });
 
+test('a background backend polling liveRate holds tracking without subscribing, until it stops', async t => {
+  const { service, time, auth } = setup(t);
+  const poll = () => service.query({ version: 1, resource: 'liveRate' }, auth, { owner: 'example', holdLiveRate: true });
+  service.publish(stats(period()));
+  assert.equal((await poll()).rows[0].reason, 'waitingForSample');
+  time.advance(1000); service.publish(stats(period(100, 1000, 40)));
+  const live = (await poll()).rows[0];
+  assert.deepEqual([live.state, live.speed], ['live', 40]);
+  const plain = await service.query({ version: 1, resource: 'liveRate' }, auth, { owner: 'window' });
+  assert.equal(plain.rows[0].state, 'live', 'other readers see the held rate');
+  service.releaseOwner('example');
+  time.advance(1000); service.publish(stats(period(200, 2000, 80)));
+  assert.equal((await poll()).rows[0].reason, 'waitingForSample', 'release drops the baseline');
+  service.releaseOwner('example');
+  assert.equal(time.timers.size, 0);
+});
+
 test('two subscriptions in the same window retain independent live-rate demand', async t => {
   const { service, time, auth, read } = setup(t), remaining = [];
   const request = { version: 1, resource: 'liveRate' };
