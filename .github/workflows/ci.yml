@@ -101,26 +101,10 @@ jobs:
             echo "::endgroup::"
           done
 
-  # GitHub's hosted Macs often never take a job ("not acquired by Runner of type
-  # hosted"). Same-repo Mac CI runs on the machine registered with the screddy-mac
-  # label. Fork pull requests stay on a hosted Mac so they do not run here.
-  test-macos:
-    name: test (macos, 24)
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || 'screddy-mac' }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
-
+  # Native widget builds need Xcode. The NEBOS pool is Linux, so this job
+  # cannot run there. GitHub-hosted Macs are what still take it.
   mac-widget:
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || 'screddy-mac' }}
+    runs-on: macos-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
