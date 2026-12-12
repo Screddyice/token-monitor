@@ -26,8 +26,6 @@ jobs:
         include:
           - os: windows-latest
             node-version: '22.22.0'
-          - os: macos-latest
-            node-version: '24'
           - os: windows-latest
             node-version: '24'
     steps:
@@ -103,8 +101,27 @@ jobs:
             echo "::endgroup::"
           done
 
+  # GitHub's hosted Macs often never take a job ("not acquired by Runner of type
+  # hosted"). Same-repo Mac CI runs on the machine registered with the screddy-mac
+  # label. Fork pull requests stay on a hosted Mac so they do not run here.
+  test-macos:
+    name: test (macos, 24)
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || 'screddy-mac' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+
   mac-widget:
-    runs-on: macos-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || 'screddy-mac' }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
