@@ -295,6 +295,11 @@
   // The one-line age a row carries ("<1m", "28m", "3h", "2d"), in the same units
   // as the limit countdowns. Shared so Home, the edge dock and the notch read
   // alike; each row keeps the full localized phrase as its accessible name.
+  // A session can be live before its usage is known. Zero would read as a measured total.
+  function sessionTokenText(tokens, unavailable, format) {
+    return unavailable === true && !(tokens > 0) ? '—' : format(tokens);
+  }
+
   function sessionAgeShort(value, now = Date.now()) {
     const ms = typeof value === 'number' ? value : Date.parse(value || '');
     if (!Number.isFinite(ms) || ms <= 0) return '';
@@ -1033,6 +1038,7 @@
     sessionDetailIdLabel,
     sessionTitleForDisplay,
     sessionAgeShort,
+    sessionTokenText,
     // Exported for the edge dock's session rows: a card that shows the top
     // model reads a different name than the list's "N models" for the same
     // session, so both surfaces compose the label from this one helper.

@@ -135,6 +135,20 @@ test('registry excludes Token Monitor probe cwd from readings and pre-token rows
   }
 });
 
+test('a headless session that saves no transcript gets no pre-token row', async t => {
+  const f = fixture(t);
+  f.write({ status: 'busy', entrypoint: 'sdk-cli', sessionId: 'unsaved' });
+  f.write({ status: 'busy', entrypoint: 'sdk-cli', sessionId: 'saved' }, 2345);
+  f.write({ status: 'waiting', entrypoint: 'sdk-cli', sessionId: 'asking' }, 3456);
+  f.write({ status: 'busy', entrypoint: 'cli', sessionId: 'interactive' }, 4567);
+  const project = path.join(f.home, '.claude', 'projects', 'project');
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, 'saved.jsonl'), '');
+  const observed = await activity.readSummaryActivity({}, f.options);
+  assert.deepEqual(Object.keys(observed.sessions).sort(), ['claude:asking', 'claude:interactive', 'claude:saved']);
+  assert.deepEqual(observed.readings.get('unsaved'), { state: 'running', observedAt: new Date(now).toISOString() });
+});
+
 test('a linked current probe cannot hide real project activity or pre-token rows', async t => {
   for (const platform of ['darwin', 'win32']) await t.test(platform, async t => {
     const f = fixture(t);
