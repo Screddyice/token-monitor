@@ -165,7 +165,7 @@ Launch the app to start tracking this device locally, with no hub setup required
 - **Live token tracking** — Claude Code, Codex, Cursor, GitHub Copilot, Antigravity, OpenCode, and 44+ AI tools, with the UI updating within seconds of each turn (full list in the table above)
 - **Live token rate** — an optional live readout of generation speed in `tok/s` or total burn in `tok/min`
 - **Per-session detail** — open a session to see tokens per prompt, expandable to each reply's exact token split and tools used (read on-demand from local transcripts or databases, never synced)
-- **Session search & filters** — search sessions by title, tool, model, or ID, filter them by tool, and see which device a synced session came from
+- **Session search & filters** — search sessions by title, tool, model, or ID, filter them by tool, and see which device a synced session came from. A running session shows "—" until its first tokens are counted, and background Claude runs that never save a transcript are left out of the list
 - **Cache hit statistics** — click any tool or model to expand a detailed breakdown of input tokens (cache hit vs miss), output tokens, and hit-rate percentages
 - **Cost & currency** — cost alongside token counts, shown in USD, CNY, TWD, HKD, KRW, JPY, BRL and other supported currencies; exchange rates auto-update daily and can be manually overridden in Settings
 - **Model aliases & custom pricing** — show different names for the same model as one row, and override the price of any model

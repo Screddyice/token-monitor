@@ -47,7 +47,7 @@ function registryState(record) {
 
 // Only the three states and our observation time leave this provider. Registry
 // names, prompts, working directories, sockets and peer keys are never copied.
-async function readSessionActivity(sessionIds, options = {}) {
+async function readSessionActivity(sessionIds, options = {}, headlessIds) {
   const result = new Map();
   if (sessionIds?.size === 0 || options.scopedHome) return result;
   const platform = options.platform || process.platform;
@@ -85,7 +85,8 @@ async function readSessionActivity(sessionIds, options = {}) {
         : (typeof record.procStart === 'string'
           ? { timestamp: Date.parse(`${record.procStart} UTC`) } : null);
       if (!processStart || (processStart.timestamp !== undefined && !Number.isFinite(processStart.timestamp))) continue;
-      candidates.push({ pid, sessionId: record.sessionId, state, processStart });
+      const headless = String(record.entrypoint || '').startsWith('sdk-');
+      candidates.push({ pid, sessionId: record.sessionId, state, processStart, headless });
     } catch (_) { /* Missing files and partial writes fall back to the transcript. */ }
   }
   let starts;
@@ -106,6 +107,7 @@ async function readSessionActivity(sessionIds, options = {}) {
     if ((newest.get(record.sessionId) ?? (platform === 'linux' ? -1n : -Infinity)) >= orderingStart) continue;
     newest.set(record.sessionId, orderingStart);
     result.set(record.sessionId, { state: record.state, observedAt });
+    if (headlessIds) headlessIds[record.headless ? 'add' : 'delete'](record.sessionId);
   }
   return result;
 }
@@ -174,7 +176,8 @@ function activityFiles(roots, ids) {
 // Registry discovery includes sessions before the first usage response. These
 // rows are local presentation only; unarchived usage identities win per period.
 async function readSummaryActivity(summary, options = {}) {
-  const readings = await readSessionActivity(null, options);
+  const headlessIds = new Set();
+  const readings = await readSessionActivity(null, options, headlessIds);
   const t3 = await readT3Activity(options, 'claudeAgent');
   for (const [id, reading] of t3) {
     if (!isSafeSessionId(id) || (reading.state === 'idle' && readings.has(id))) continue;
@@ -188,6 +191,8 @@ async function readSummaryActivity(summary, options = {}) {
   const sessions = {};
   for (const id of ids) {
     const file = files.get(id);
+    // `--no-session-persistence` never writes a transcript, so its usage can never be counted.
+    if (!file && headlessIds.has(id) && !t3.has(id) && readings.get(id).state === 'running') continue;
     const title = titles.get(id)?.title || (file && readSessionTitle(file, options.claudeMetadataDeps));
     sessions[`claude:${id}`] = {
       client: 'claude', sessionId: id, native: true,

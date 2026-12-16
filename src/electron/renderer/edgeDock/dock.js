@@ -1665,7 +1665,8 @@ function sessionsContainer(sessions, options = {}) {
     if (status) meta.append(status);
     row.append(
       nameNode,
-      el('span', 'edge-dock-session-tokens', formatBreakdownTokens(session.totalTokens)),
+      el('span', 'edge-dock-session-tokens',
+        sessionRowsApi.sessionTokenText(session.totalTokens, session.tokenDataUnavailable, formatBreakdownTokens)),
       meta
     );
     if (session.groupRows) {
