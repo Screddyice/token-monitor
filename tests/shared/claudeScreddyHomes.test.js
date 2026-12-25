@@ -29,7 +29,10 @@ const SETTINGS = {
 };
 
 test('Claude homes come from Claude provider instances and usage accounts only', () => {
-  assert.deepEqual(screddyClaudeHomes(SETTINGS, '/h'), ['/h/.claude-alt', '/h/team-context']);
+  assert.deepEqual(screddyClaudeHomes(SETTINGS, '/h'), [
+    path.join('/h', '.claude-alt'),
+    path.join('/h', 'team-context')
+  ]);
   assert.deepEqual(screddyClaudeHomes(null, '/h'), []);
 });
 

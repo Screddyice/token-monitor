@@ -1077,8 +1077,10 @@
     }
 
     function sessionTokens(row, className, compact = true) {
-      const format = compact ? formatBreakdownTokens : formatCardTokens;
-      return rolling(text(`${className} row-value notch-session-tokens`, format(row.totalTokens), formatCardTokens(row.totalTokens)),
+      const format = value => sessionRows.sessionTokenText(value, row.tokenDataUnavailable,
+        compact ? formatBreakdownTokens : formatCardTokens);
+      return rolling(text(`${className} row-value notch-session-tokens`, format(row.totalTokens),
+        sessionRows.sessionTokenText(row.totalTokens, row.tokenDataUnavailable, formatCardTokens)),
         `session:${view.page}:${row.key || `${row.client}:${row.sessionId}`}`, row.totalTokens, format);
     }
 

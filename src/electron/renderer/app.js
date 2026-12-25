@@ -2371,7 +2371,7 @@ function animateBreakdownFrom(snapshot, { duration = 420, synchronized = false }
   }
   let enteringIndex = 0;
   for (const row of motionRows) {
-    // Show the zero placeholder immediately. Tweening from a previous reading
+    // Show the placeholder immediately. Tweening from a previous reading
     // would briefly show token values we don't have for this session.
     if (row.dataset.tokenDataUnavailable === 'true') {
       cancelRowNumberAnimation(row.querySelector('.row-value'));
@@ -3069,7 +3069,7 @@ function updateRow(row, { name, subtitle, subtitleIdentity, subagentCountLabel, 
   setHoverMarqueeText(detailEl, shownDetail);
   detailEl.classList.toggle('hidden', !shownDetail);
   const valueEl = row.querySelector('.row-value');
-  const tokenLabel = formatNumber(value);
+  const tokenLabel = sessionRowsApi.sessionTokenText(value, tokenDataUnavailable, formatNumber);
   if (tokenDataUnavailable === true) {
     row.dataset.tokenDataUnavailable = 'true';
     cancelRowNumberAnimation(valueEl);
@@ -3086,7 +3086,7 @@ function updateRow(row, { name, subtitle, subtitleIdentity, subagentCountLabel, 
   valueEl.dataset.motionValue = String(Number(value) || 0);
   row.dataset.motionValue = String(Number(value) || 0);
   const costEl = row.querySelector('.row-cost');
-  const costLabelText = formatCost(cost || 0, unpricedTokens);
+  const costLabelText = sessionRowsApi.sessionTokenText(cost || 0, tokenDataUnavailable, amount => formatCost(amount, unpricedTokens));
   costEl.textContent = unpricedTokens > 0 ? (cost > 0 ? `${formatCost(cost)} + ?` : '—') : costLabelText;
   costEl.setAttribute('aria-label', costLabelText);
   // The row builder already applied the shared gate (recent enough to have a
@@ -8060,7 +8060,7 @@ function renderHomeSessionModule(rows) {
     bindHoverMarquee(name);
     const value = document.createElement('span');
     value.className = 'home-list-value';
-    value.textContent = formatCompact(row.totalTokens);
+    value.textContent = sessionRowsApi.sessionTokenText(row.totalTokens, row.tokenDataUnavailable, formatCompact);
     const device = row.remoteDevice && deviceIconsApi.sessionDeviceNode(document, row.remoteDevice, {
       settings: state.settings, bindOverflow: bindHoverMarquee
     });

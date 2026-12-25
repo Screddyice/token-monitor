@@ -149,7 +149,8 @@ function createPluginRuntime({
     }
     if (method === 'data.query') {
       businessReaders.add(id);
-      return businessData.query({ version: 1, ...args }, auth(id), { owner });
+      // A backend call has no renderer owner; it polls instead of subscribing.
+      return businessData.query({ version: 1, ...args }, auth(id), { owner, holdLiveRate: owner === id });
     }
     if (method === 'limits.read') return { modules: limits.catalog(), providers: limits.records() };
     if (method === 'settings.get') return manager.getAuthorSettings(id);
@@ -165,7 +166,7 @@ function createPluginRuntime({
     throw new Error(`Unknown host operation: ${method}`);
   }
   const manager = createPluginManager({ userDir, dataDir: path.join(userDataDir, 'plugin-data'), authorSettings,
-    getSettings, saveStates: persistPluginStates, getLocale, safeMode, hostCall, onBackendStopped: id => network.cancelPlugin(id),
+    getSettings, saveStates: persistPluginStates, getLocale, safeMode, hostCall, onBackendStopped: id => { network.cancelPlugin(id); businessData.releaseOwner(id); },
     fork: (...args) => electron.utilityProcess.fork(...args), log });
   const network = createPluginNetwork({ fetchImpl: fetchImpl || netFetch, active: id => manager.active(id) });
   const credentials = createPluginCredentials({ directory: path.join(userDataDir, 'plugin-credentials'), changed: (id, moduleId, reason) => {

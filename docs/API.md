@@ -20,6 +20,8 @@ or:
 X-Token-Monitor-Secret: <secret>
 ```
 
+The multi-account Node hub (`npm run hub:accounts`, `src/hub/tenants.js`) keeps each account's devices in its own space. Each account has its own device key, sent the same way as the secret above; a request reaches only the devices of the account its key belongs to, and an unknown key gets `401`. Keys are stored only as SHA-256 hashes, and issuing a new key for an account retires the old one. When `TOKEN_MONITOR_SECRET` and `TOKEN_MONITOR_OWNER_EMAIL` are both set, the old shared secret keeps working as a key for the owner's account, which reads the existing `TOKEN_MONITOR_DATA_FILE`, so devices can move to account keys one at a time.
+
 The Node hub is header-only. The Cloudflare Worker still accepts `?secret=` as a limited compatibility / migration path for iOS widget runtimes that cannot set `Authorization`. A secret in the URL can appear in proxy, platform, and history logs; new clients should send a header.
 
 During Node Hub shutdown, new requests are rejected with `503`, `{ "error": "hub_stopping" }` and `Connection: close`, including requests completed on previously connected sockets. A client still sending a request body may instead observe a closed or reset connection before it receives the response. Already-admitted uploads can finish during the drain period; remaining HTTP connections are force-closed after a five-second timer target. Pending usage is saved before and after draining. This lifecycle response does not apply to the Cloudflare Worker.

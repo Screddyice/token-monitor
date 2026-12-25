@@ -1,5 +1,8 @@
-# Crow CI. Mirrors the Linux Node 22/24 checks and the cloud-collector job in
-# .github/workflows/ci.yml. The Windows, macOS and timezone jobs stay on GitHub Actions.
+# Crow CI on the src box. This is the merge check for Screddyice/token-monitor.
+# Mirrors the Linux Node 22/24 checks and the cloud-collector job in
+# .github/workflows/ci.yml. Linux and Windows GitHub jobs stay as extra coverage.
+# The widget build needs Xcode, so that job remains a GitHub-hosted Mac job.
+# Timezone checks stay on GitHub Actions.
 # Containers have no /etc/machine-id, which a Linux process-identity test reads, and the
 # suite runs as a normal user, like GitHub's runner.
 when:
