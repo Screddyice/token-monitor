@@ -583,12 +583,12 @@ test('actual shared row rendering keeps group availability and binds Auto Review
   }));
   const pendingRow = makeRow();
   context.update(pendingRow, unavailable.groupRows[0]);
-  assert.equal(pendingRow.querySelector('.row-value').textContent, '0');
-  assert.equal(pendingRow.querySelector('.row-cost').textContent, '0');
+  assert.equal(pendingRow.querySelector('.row-value').textContent, '—');
+  assert.equal(pendingRow.querySelector('.row-cost').textContent, '—');
   context.update(row, unavailable);
   assert.equal(row.dataset.tokenDataUnavailable, 'true');
-  assert.equal(row.querySelector('.row-value').textContent, '0');
-  assert.equal(row.querySelector('.row-cost').textContent, '0');
+  assert.equal(row.querySelector('.row-value').textContent, '—');
+  assert.equal(row.querySelector('.row-cost').textContent, '—');
   context.update(row, group);
   assert.equal(row.querySelector('.row-value').textContent, '500');
   assert.equal(row.querySelector('.row-cost').textContent, '2');

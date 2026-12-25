@@ -18,8 +18,16 @@ const {
   sessionDetailIdLabel,
   sessionListRows,
   sessionModelTooltipEntries,
-  sessionRowsForPeriod
+  sessionRowsForPeriod,
+  sessionTokenText
 } = require('../../src/electron/renderer/sessionRows');
+
+test('a session without token data shows a dash, and a counted zero stays zero', () => {
+  const format = value => `${value} tokens`;
+  assert.equal(sessionTokenText(0, true, format), '—');
+  assert.equal(sessionTokenText(0, false, format), '0 tokens');
+  assert.equal(sessionTokenText(500, true, format), '500 tokens');
+});
 
 test('session groups can rank by tokens with recent activity breaking ties', () => {
   const rows = [
