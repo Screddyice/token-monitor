@@ -26,8 +26,6 @@ jobs:
         include:
           - os: windows-latest
             node-version: '22.22.0'
-          - os: macos-latest
-            node-version: '24'
           - os: windows-latest
             node-version: '24'
     steps:
@@ -103,8 +101,11 @@ jobs:
             echo "::endgroup::"
           done
 
+  # Native widget builds need Xcode. The NEBOS pool is Linux, so this job
+  # cannot run there. GitHub-hosted Macs are what still take it.
   mac-widget:
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

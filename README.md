@@ -165,7 +165,7 @@ Launch the app to start tracking this device locally, with no hub setup required
 - **Live token tracking** — Claude Code, Codex, Cursor, GitHub Copilot, Antigravity, OpenCode, and 44+ AI tools, with the UI updating within seconds of each turn (full list in the table above)
 - **Live token rate** — an optional live readout of generation speed in `tok/s` or total burn in `tok/min`
 - **Per-session detail** — open a session to see tokens per prompt, expandable to each reply's exact token split and tools used (read on-demand from local transcripts or databases, never synced)
-- **Session search & filters** — search sessions by title, tool, model, or ID, filter them by tool, and see which device a synced session came from
+- **Session search & filters** — search sessions by title, tool, model, or ID, filter them by tool, and see which device a synced session came from. A running session shows "—" until its first tokens are counted, and background Claude runs that never save a transcript are left out of the list
 - **Cache hit statistics** — click any tool or model to expand a detailed breakdown of input tokens (cache hit vs miss), output tokens, and hit-rate percentages
 - **Cost & currency** — cost alongside token counts, shown in USD, CNY, TWD, HKD, KRW, JPY, BRL and other supported currencies; exchange rates auto-update daily and can be manually overridden in Settings
 - **Model aliases & custom pricing** — show different names for the same model as one row, and override the price of any model
@@ -214,6 +214,8 @@ Launch the app to start tracking this device locally, with no hub setup required
 Extend desktop pages with custom content, add plugin pages and settings, and place content in Notch, Edge Dock, the menu bar/system tray or floating bubbles. Authors can build their own interfaces and optional local Node backends for data sources and computation.
 
 Manage plugins in Settings → Plugins. See the [user guide](https://javis-ai.com/token-monitor/docs/plugins.html?lang=en), [community plugins](https://github.com/Javis603/token-monitor-plugins), [development guide](docs/plugins/author-quickstart.md) and [Plugin API](docs/plugins/README.md). The plugin API is experimental and may change; plugins may need updates. Enable only code you trust: plugins are not sandboxed, and Node backends run with your OS user’s permissions.
+
+A plugin's background backend can read the live token rate while the Token Monitor window is closed. Each time it polls `liveRate`, the rate keeps being measured for the next 30 seconds.
 
 ## Supported Tools in Detail
 
@@ -509,6 +511,8 @@ Issues and PRs are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md); proje
 ## Screddy fork
 
 `Screddyice/token-monitor` is the copy of Token Monitor that the Screddy IDE ([Screddyice/screddys-ide](https://github.com/Screddyice/screddys-ide)) links in as a git submodule. It follows [Javis603/token-monitor](https://github.com/Javis603/token-monitor) and carries these changes on top:
+
+- **CI.** The test suite runs on Crow on the src box. The Mac widget job stays on a GitHub-hosted Mac because it needs Xcode. The NEBOS pool and the src box are both Linux.
 
 - **Claude logins in a custom `CLAUDE_CONFIG_DIR` (macOS).** Claude Code stores that login in the Keychain service `Claude Code-credentials-<first 8 hex digits of sha256(config dir)>`. Token Monitor reads that service first, then the plain one, so the plan badge (for example "Ultra") shows for those logins. See `docs/providers/claude.md`.
 - **SR logo in the title.** When the title collapses, it shows Screddy's SR logo instead of Σ. Clicking the logo opens [shawn-reddy.com](https://shawn-reddy.com/), which is added to the external-link allowlist. Hovering it still reveals the token rate; the hold and the speed/burn toggle now live on the live dot.

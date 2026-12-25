@@ -1,0 +1,14 @@
+# Crow on the src box. This is the merge check for Screddyice/token-monitor.
+# Linux and Windows GitHub jobs stay as extra coverage. The widget build needs
+# Xcode, so that job remains a GitHub-hosted Mac job.
+when:
+  event: [push, pull_request, manual]
+
+steps:
+  test:
+    image: node:24-bookworm
+    commands:
+      - npm ci
+      - npm run lint
+      - npm run typecheck
+      - npm test
