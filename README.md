@@ -434,6 +434,8 @@ Runtime and packaging scripts explicitly ensure the pinned tokscale binary on ev
 
 For lint and tests, run `npm run verify`. Run `npm run test:coverage` for JavaScript coverage reports; see [testing and coverage](docs/testing.md) for scope, report files and interpretation limits.
 
+In this fork, Crow CI runs `.woodpecker.yaml` on pull requests: the worker sync check, lint, typecheck and tests on Node 22, then lint, typecheck, tests and the cloud collector script on Node 24. Windows, timezone, and Mac widget checks stay in `.github/workflows/ci.yml`.
+
 ## How it works
 
 ```text
@@ -512,7 +514,7 @@ Issues and PRs are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md); proje
 
 `Screddyice/token-monitor` is the copy of Token Monitor that the Screddy IDE ([Screddyice/screddys-ide](https://github.com/Screddyice/screddys-ide)) links in as a git submodule. It follows [Javis603/token-monitor](https://github.com/Javis603/token-monitor) and carries these changes on top:
 
-- **CI.** The test suite runs on Crow on the src box. The Mac widget job stays on a GitHub-hosted Mac because it needs Xcode. The NEBOS pool and the src box are both Linux.
+- **CI.** Crow on the src box runs `.woodpecker.yaml`: the worker sync check, lint, typecheck and tests on Node 22, then lint, typecheck, tests and the cloud collector script on Node 24. Linux and Windows GitHub jobs stay as extra coverage. The Mac widget job stays on a GitHub-hosted Mac because it needs Xcode. The NEBOS pool and the src box are both Linux.
 
 - **Claude logins in a custom `CLAUDE_CONFIG_DIR` (macOS).** Claude Code stores that login in the Keychain service `Claude Code-credentials-<first 8 hex digits of sha256(config dir)>`. Token Monitor reads that service first, then the plain one, so the plan badge (for example "Ultra") shows for those logins. See `docs/providers/claude.md`.
 - **SR logo in the title.** When the title collapses, it shows Screddy's SR logo instead of Σ. Clicking the logo opens [shawn-reddy.com](https://shawn-reddy.com/), which is added to the external-link allowlist. Hovering it still reveals the token rate; the hold and the speed/burn toggle now live on the live dot.
