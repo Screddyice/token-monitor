@@ -178,7 +178,19 @@ if (require.main === module) {
   /** @type {Record<string, string | undefined>} */
   const args = /** @type {any} */ (parseArgs(process.argv.slice(2)));
   const dataDir = String(args.dataDir || process.env.TOKEN_MONITOR_TENANT_DATA_DIR || path.join(projectRoot(), 'data'));
-  const hub = createTenantHub({
+  const googleClientId = String(process.env.TOKEN_MONITOR_GOOGLE_CLIENT_ID || '').trim();
+  /** @type {ReturnType<typeof createTenantHub> | undefined} */
+  let hubRef;
+  const onRequest = googleClientId
+    ? require('./googleSignIn').createGoogleSignIn({
+      clientId: googleClientId,
+      clientSecret: String(process.env.TOKEN_MONITOR_GOOGLE_CLIENT_SECRET || '').trim(),
+      publicUrl: String(process.env.TOKEN_MONITOR_PUBLIC_URL || '').trim(),
+      createTenant: (email) => /** @type {ReturnType<typeof createTenantHub>} */ (hubRef).createTenant(email)
+    })
+    : undefined;
+  const hub = hubRef = createTenantHub({
+    onRequest,
     dataDir,
     port: Number(args.port || process.env.TOKEN_MONITOR_PORT || 17321),
     host: String(args.host || process.env.TOKEN_MONITOR_HOST || '0.0.0.0'),
