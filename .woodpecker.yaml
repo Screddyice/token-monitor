@@ -11,13 +11,19 @@ when:
     branch: ${CI_REPO_DEFAULT_BRANCH}
   - event: manual
 
+# Both Node versions use the same integrity-checked tarballs. Never cache node_modules.
+cache:
+  - key: 'npm-node22-24-v1-{{ os }}-{{ arch }}-{{ checksum "package-lock.json" }}'
+    paths: [.ci-npm/_cacache]
+    save: on_success
+
 steps:
   node22:
     image: node:22.22.0-bookworm
     commands:
       - node -p "require('crypto').randomBytes(16).toString('hex')" > /etc/machine-id
       - useradd -m ci && chown -R ci .
-      - su ci -c 'npm ci && npm run sync:worker && git diff --exit-code worker/src/shared && npm run lint && npm run typecheck && npm test'
+      - su ci -c 'npm ci --cache .ci-npm --prefer-offline && npm run sync:worker && git diff --exit-code worker/src/shared && npm run lint && npm run typecheck && npm test'
 
   node24:
     image: node:24-bookworm
@@ -25,5 +31,5 @@ steps:
     commands:
       - node -p "require('crypto').randomBytes(16).toString('hex')" > /etc/machine-id
       - useradd -m ci && chown -R ci .
-      - su ci -c 'npm ci && npm run lint && npm run typecheck && npm test'
+      - su ci -c 'npm ci --cache .ci-npm --prefer-offline && npm run lint && npm run typecheck && npm test'
       - su ci -c 'bash tests/cloud/cloud-session-collector.test.sh'
