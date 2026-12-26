@@ -24,3 +24,6 @@ worker/.wrangler/
 worker/node_modules/
 worker/.dev.vars
 devlog/
+
+# Crow's workspace-local npm download cache
+/.ci-npm/
