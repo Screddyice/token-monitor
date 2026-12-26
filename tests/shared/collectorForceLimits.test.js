@@ -303,6 +303,7 @@ test('collectUsageOnce enriches session rows with local last-used timestamps', a
       deviceId: 'test-device',
       agentVersion: 'test',
       limitsEnabled: false,
+      env: {},
       homeDir: tmp
     });
 
