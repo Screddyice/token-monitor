@@ -541,7 +541,11 @@ async function subprocessAfterQuit(mode, waitMs) {
   const quit = path.join(__dirname, '..', 'fixtures', 'usageHostQuit.js');
   const pid = Number(execFileSync(process.execPath, [quit, mode], { env: process.env, encoding: 'utf8' }).trim());
   assert.ok(pid > 0);
-  const alive = () => { try { process.kill(pid, 0); return true; } catch (_) { return false; } };
+  // A CI container's PID 1 may leave exited children waiting to be reaped.
+  const alive = () => {
+    if (process.platform !== 'win32') return subprocessRunning(pid);
+    try { process.kill(pid, 0); return true; } catch (_) { return false; }
+  };
   const deadline = Date.now() + waitMs;
   while (alive() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
   const survived = alive();
