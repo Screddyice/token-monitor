@@ -351,6 +351,15 @@ test('completed resumed transcripts publish one idle observation without renewin
 
 test('historical multi-UUID rollout candidates require the actual header identity', async t => {
   t.mock.method(Date, 'now', () => now + 60_000);
+  // A same-length rewrite can land in one filesystem clock tick.
+  for (const method of ['statSync', 'lstatSync']) {
+    const original = fs[method];
+    t.mock.method(fs, method, (file, ...args) => {
+      const stat = original(file, ...args);
+      if (stat && String(file).endsWith('.jsonl')) stat.ctimeMs = now;
+      return stat;
+    });
+  }
   for (const order of ['native-first', 'native-last']) {
     const f = fixture(t);
     f.catalog.close();
