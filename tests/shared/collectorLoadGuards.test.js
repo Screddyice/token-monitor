@@ -4654,7 +4654,8 @@ test('a custom Codex root that becomes a Codex home rebuilds the watcher on a To
   assert.equal(ignoredByWatcher[1](path.join(customHome, 'sessions', 'rollout.jsonl')), false);
 });
 
-test('smart collection lets a successful manual refresh acknowledge existing activity', async () => {
+test('smart collection lets a successful manual refresh acknowledge existing activity', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const tmp = withTmpHome([path.join('.claude', 'projects')]);
   const originalHomedir = os.homedir;
   const originalSharedDir = process.env.TOKEN_MONITOR_SHARED_DIR;
@@ -4700,7 +4701,8 @@ test('smart collection lets a successful manual refresh acknowledge existing act
     assert.deepEqual(updates, ['interval', 'manual']);
     assert.equal(calls.length, 6, 'startup and manual refresh are full scans');
 
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    t.mock.timers.tick(60);
+    await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(updates, ['interval', 'manual'], 'the next smart interval does not repeat covered activity');
     assert.equal(calls.length, 6, 'the covered activity does not cause another scan');
   } finally {
