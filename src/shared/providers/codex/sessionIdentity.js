@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const path = require('node:path');
 const { isCompressedCodexTranscript, readCompressedCodexTranscript } = require('./transcript');
 const MAX_HEADER_BYTES = 8 * 1024 * 1024;
 
@@ -14,7 +15,12 @@ function nativeIdForFile(file) {
     if (!stat.isFile()) return '';
     const fingerprint = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
     const cached = identityCache.get(file);
-    if (cached?.fingerprint === fingerprint) return cached.id;
+    if (cached?.fingerprint === fingerprint) {
+      // A same-length header rewrite can preserve the fingerprint on coarse
+      // filesystems. Recheck ambiguous rollout names before attributing activity.
+      const ids = path.basename(file).match(/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}/gi);
+      if (!ids || ids.length < 2) return cached.id;
+    }
     if (isCompressedCodexTranscript(file)) {
       const bytes = readCompressedCodexTranscript(file);
       const newline = bytes.indexOf(10);
