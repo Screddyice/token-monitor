@@ -43,10 +43,20 @@ cat > "$REPORT" <<'REPORT_EOF'
 # and waits for the report lock instead of dropping a SessionEnd that arrives
 # while Stop is still posting.
 input="$(head -c 65536)"
-sid="$(printf '%s' "$input" | python3 -c 'import json,sys
-try: print(str(json.load(sys.stdin).get("session_id") or "")[:12])
-except Exception: pass' 2>/dev/null)"
-[ -n "$sid" ] || sid="$(printf '%s' "${CLAUDE_CODE_REMOTE_SESSION_ID:-}" | sed 's/^[a-z]*_//' | cut -c1-12)"
+# Sessions can share a long prefix. Use the entire identifier without
+# exposing its raw value in the hub, queue, or log.
+sid="$(printf '%s' "$input" | python3 -c 'import hashlib,json,os,sys
+try:
+    value = str(json.load(sys.stdin).get("session_id") or "")
+except (ValueError, AttributeError):
+    value = ""
+if not value:
+    value = os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID", "")
+    if value.startswith("session_"):
+        value = value[len("session_"):]
+if value:
+    print(hashlib.sha256(value.encode()).hexdigest()[:32])
+' 2>/dev/null)"
 prefix="${TOKEN_HUB_DEVICE_PREFIX:-${1:-claude}-cloud}"
 state="${TOKEN_HUB_DEVICE_STATE:-/tmp/token-hub-device-id}"
 if [ -z "$sid" ]; then

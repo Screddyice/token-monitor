@@ -186,25 +186,38 @@ bin_sid="$tmpdir/bin-sid"
 mock_node "$bin_sid" "$cap_sid"
 install_sid="$tmpdir/install-sid"
 mkdir -p "$install_sid"
-PATH="$bin_sid:$PATH" \
-  TOKEN_HUB_INSTALL_DIR="$install_sid" \
-  TOKEN_HUB_DEVICE_STATE="$state_sid" \
-  TOKEN_HUB_LOCK_FILE="$tmpdir/lock-sid" \
-  TOKEN_HUB_LOCK_WAIT=2 \
-  TOKEN_HUB_REPORT_LOG="$tmpdir/log-sid" \
-  env -u CLAUDE_CODE_REMOTE_SESSION_ID \
-  bash "$report" >/dev/null 2>&1 <<'JSON' || true
-{"session_id":"0123456789abcdefEXTRA"}
-JSON
-if wait_for "$cap_sid"; then
-  id_sid="$(head -n 1 "$cap_sid")"
-  if [[ "$id_sid" == "claude-cloud-0123456789ab" && ! -e "$state_sid" ]]; then
-    ok "hook session id is used and the fallback file is not written"
-  else
-    bad "session id device was '$id_sid' (state exists: $([[ -e "$state_sid" ]] && echo yes || echo no))"
-  fi
+capture_session() {
+  local payload="$1" remote="$2"
+  : > "$cap_sid"
+  PATH="$bin_sid:$PATH" \
+    TOKEN_HUB_INSTALL_DIR="$install_sid" \
+    TOKEN_HUB_DEVICE_STATE="$state_sid" \
+    TOKEN_HUB_LOCK_FILE="$tmpdir/lock-sid" \
+    TOKEN_HUB_LOCK_WAIT=2 \
+    TOKEN_HUB_REPORT_LOG="$tmpdir/log-sid" \
+    CLAUDE_CODE_REMOTE_SESSION_ID="$remote" \
+    bash "$report" >/dev/null 2>&1 <<< "$payload"
+  wait_for "$cap_sid" || return 1
+  head -n 1 "$cap_sid"
+}
+id_sid="$(capture_session '{"session_id":"0123456789abcdefA"}' 'session_other')"
+id_next="$(capture_session '{"session_id":"0123456789abcdefB"}' '')"
+id_remote="$(capture_session '{}' 'session_0123456789abcdefA')"
+id_remote_next="$(capture_session '{}' 'session_0123456789abcdefB')"
+if [[ "$id_sid" =~ ^claude-cloud-[0-9a-f]{32}$ && ! -e "$state_sid" ]]; then
+  ok "hook session id is used without exposing the raw id or writing fallback state"
 else
-  bad "session id post did not run"
+  bad "missing or malformed session device id"
+fi
+if [[ -n "$id_sid" && -n "$id_next" && "$id_sid" != "$id_next" ]]; then
+  ok "session ids sharing twelve initial characters stay distinct"
+else
+  bad "session ids with the same prefix collided"
+fi
+if [[ -n "$id_remote" && "$id_remote" == "$id_sid" && "$id_remote_next" == "$id_next" ]]; then
+  ok "remote and hook session ids agree for both sessions"
+else
+  bad "remote session id handling differs from the hook"
 fi
 
 # Lock held longer than the bounded wait: the post is queued and still sent.
