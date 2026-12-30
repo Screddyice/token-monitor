@@ -131,7 +131,7 @@ test('the Worker negotiates compact ingest acknowledgements and gzip JSON', asyn
 
 test('the Worker stream matches the Node Hub freshness and coalescing behavior', async (t) => {
   // Lease observations must be in the past regardless of the runner's wall clock.
-  // Only Date is mocked; SSE timers and monotonic wait deadlines remain real.
+  // Keep real timers for the individual updates before the burst.
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 9, 28, 12) });
   const hub = await createHub();
   const initialAt = utcTodayAt('10:00:00.000');
@@ -209,6 +209,10 @@ test('the Worker stream matches the Node Hub freshness and coalescing behavior',
     modern.length = 0;
     legacy.length = 0;
 
+    // Keep all ten writes inside the 100 ms batch even on a busy runner.
+    const now = Date.now();
+    t.mock.timers.reset();
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
     for (let totalTokens = 3; totalTokens <= 12; totalTokens += 1) {
       await hub.fetch(ingestRequest({
         ...base,
@@ -216,8 +220,12 @@ test('the Worker stream matches the Node Hub freshness and coalescing behavior',
         today: { ...base.today, totalTokens }
       }, { 'x-token-monitor-response': 'minimal' }));
     }
-    await waitFor(() => modern.length === 1 && legacy.length === 1);
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.equal(modern.length, 0);
+    assert.equal(legacy.length, 0);
+    t.mock.timers.tick(100);
+    await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(150);
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(modern.length, 1);
     assert.equal(legacy.length, 1);
     assert.equal(modern[0].data.stats.periods.today.totalTokens, 12);

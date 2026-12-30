@@ -3418,6 +3418,8 @@ test('visible collapsed Notch summary owns demand independently of the hidden pa
   assert.equal(scope().visible, true);
   assert.equal(runtime.manager.backendCount(), 1, 'expanded panel resumes');
   n.controller.setData({ cells: [], summary, panel: {} });
+  // Move off the hover target so polling cannot reopen the panel after dismissal.
+  n.screen.point = { x: 20, y: 400 };
   n.ipcMain.emit('topNotch:dismiss', { sender: win.webContents }); await tick();
   assert.equal(scope().summaryVisible, true);
   assert.equal(runtime.manager.backendCount(), 0, 'collapse never retains panel-only demand');
