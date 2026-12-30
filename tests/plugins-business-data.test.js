@@ -188,12 +188,19 @@ test('allTime detail cache overrides an existing summary and relation filters in
   assert.equal((await service.query(q('usage', { filter: { client: 'codex' } }), auth)).availability, 'invalidFilter');
   service.dispose();
 });
-test('payload stays below transport budget and scope/loader failures are explicit', async () => {
-  let calls = 0;
-  const service = createBusinessDataService({ loadHistory: () => { calls++; throw new Error('credential-bearing-private-error'); } });
+test('payload stays below transport budget', async () => {
+  const service = createBusinessDataService();
   service.publish(fixture(700));
   const result = await service.query(q('sessions', { page: { limit: 500 } }), auth);
+  assert.ok(result.rows.length > 0);
   assert.ok(Buffer.byteLength(JSON.stringify(result)) <= 56 * 1024);
+  service.dispose();
+});
+test('scope and loader failures are explicit', async () => {
+  // A large projection can exhaust the plugin's measured CPU budget on busy runners.
+  let calls = 0;
+  const service = createBusinessDataService({ loadHistory: () => { calls++; throw new Error('credential-bearing-private-error'); } });
+  service.publish(fixture());
   assert.equal((await service.query(q('history', { filter: { deviceId: 'missing' } }), auth)).availability, 'scopeUnavailable');
   assert.equal(calls, 0);
   const failed = await service.query(q('history'), auth);
